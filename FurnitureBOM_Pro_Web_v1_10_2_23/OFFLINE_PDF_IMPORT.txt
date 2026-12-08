@@ -1,0 +1,8 @@
+FurnitureBOM Pro Web v1.10.2.8
+
+1. Raspakuj ceo ZIP.
+2. Dvaput klikni index.html.
+3. Novi projekat i sve standardne funkcije rade kao u stabilnoj v1.10.2.6.
+4. Uvezi PDF radi potpuno offline, bez localhost servera i interneta.
+
+PDF.js skripte su izolovane da ne blokiraju pokretanje glavne aplikacije.

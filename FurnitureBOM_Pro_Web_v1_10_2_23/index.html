@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FurnitureBOM Pro Web v1.10.2.23</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<header>
+  <div><h1>FurnitureBOM Pro</h1><p>Web aplikacija za projektovanje i proizvodnu dokumentaciju</p></div>
+  <strong id="activeProject" class="accessibility-only">Aktivni projekat: NEMA</strong>
+</header>
+<main>
+  <aside style="--sidebar-width:330px">
+    <section class="card collapsible-card" data-panel="projects">
+      <div class="head panel-head"><button class="panel-toggle" type="button" aria-expanded="true" aria-controls="projectPanelBody"><span class="chevron">⌄</span><h2>Projekti</h2></button><button id="addProject">+ Dodaj</button></div>
+      <div id="projectPanelBody" class="panel-body"><input id="projectSearch" placeholder="Pretraga projekata...">
+      <h3>Aktivni</h3><div id="projects" class="list"></div>
+      <div class="actions"><button id="archiveProject" class="orange">Arhiviraj</button><button id="deleteProject" class="red">Obriši</button></div>
+      <h3>Arhivirani</h3><div id="archive" class="list small"></div>
+      <button id="restoreProject">Vrati projekat</button></div>
+    </section>
+    <section class="card collapsible-card" data-panel="elements">
+      <div class="head panel-head"><button class="panel-toggle" type="button" aria-expanded="true" aria-controls="elementPanelBody"><span class="chevron">⌄</span><h2>Elementi</h2></button><button id="addElement">+ Dodaj</button></div>
+      <div id="elementPanelBody" class="panel-body"><div id="elements" class="list"></div>
+      <div class="actions"><button id="editElement">Izmeni</button><button id="deleteElement" class="red">Obriši</button></div></div>
+    </section>
+    <section class="card collapsible-card" data-panel="materials">
+      <div class="head panel-head"><button class="panel-toggle" type="button" aria-expanded="true" aria-controls="materialPanelBody"><span class="chevron">⌄</span><h2>Materijali</h2></button><button id="importPdfMaterials">Uvezi PDF</button><button id="addMaterial">+ Dodaj</button></div>
+      <div id="materialPanelBody" class="panel-body"><input id="pdfCatalogInput" type="file" accept="application/pdf,.pdf" hidden><input id="materialSearch" placeholder="Pretraga materijala...">
+      <div id="materials" class="list small"></div>
+      <div class="actions material-actions">
+        <button id="editMaterial">Izmeni</button>
+        <button id="deleteMaterial" class="red">Obriši</button>
+      </div></div>
+    </section>
+  </aside><div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Promeni širinu bočne kolone" tabindex="0"></div>
+  <section class="work">
+    <nav><button class="tab active" data-tab="preview">2D pregled</button><button class="tab" data-tab="cut">Krojna lista</button><button class="tab" data-tab="hardware">Okovi</button><button class="tab" data-tab="bom">BOM</button><button class="tab" data-tab="hardwareLibrary">Biblioteka okova</button></nav>
+    <article id="preview" class="panel active">
+      <div class="head"><h2>Pregled elementa</h2><div class="view-switch"><button id="interiorView" class="view-btn active">Unutrašnjost</button><button id="frontView" class="view-btn">Frontovi</button><button id="sideView" class="view-btn">Bočni pogled</button><button id="topView" class="view-btn">Pogled odozgo</button><button id="technicalView" class="view-btn">Tehnički prikaz</button><button id="splitView" class="view-btn">Uporedni</button></div></div>
+      <div id="elementContext" class="element-context" aria-live="polite"></div><div id="viewLabel" class="view-label accessibility-only">Prikaz: unutrašnjost</div>
+      <div class="canvas-toolbar" aria-label="Kontrole zumiranja"><button id="zoomOut" type="button" title="Smanji prikaz">−</button><output id="zoomValue">100%</output><button id="zoomIn" type="button" title="Povećaj prikaz">+</button><button id="zoomFit" type="button">Prilagodi</button><button id="zoomReset" type="button" title="Vrati prikaz na 100%">Resetuj</button></div>
+      <div id="canvasViewport" class="canvas-viewport"><div id="canvasStage" class="canvas-stage"><canvas id="canvas" width="1200" height="650"></canvas></div></div>
+    </article>
+    <article id="cut" class="panel"><div class="head"><h2>Krojna lista</h2><div><button id="csv">Excel / CSV</button><button id="pdf">PDF / Štampaj</button></div></div><div id="cutBody"></div></article>
+    <article id="hardware" class="panel"><h2>Okovi i bušenje</h2><div id="hardwareBody"></div></article>
+    <article id="bom" class="panel"><h2>BOM po materijalu</h2><div id="bomBody"></div></article>
+      <article id="hardwareLibrary" class="panel"><div class="head"><h2>Biblioteka okova</h2><div><button id="addHardware">+ Novi artikal</button><button id="editHardware">Izmeni</button><button id="deleteHardware" class="red">Obriši</button></div></div><div class="library-toolbar"><input id="hardwareSearch" placeholder="Pretraga po nazivu, proizvođaču ili šifri..."><select id="hardwareCategory"><option value="">Sve kategorije</option><option value="slider">Klizači</option><option value="hinge">Šarke</option><option value="handle">Ručke</option><option value="shelf_support">Nosači polica</option><option value="rod">Šipke i nosači</option><option value="lift_support">Amortizeri za podizanje</option></select></div><div id="hardwareLibraryBody"></div></article>
+  </section>
+</main>
+<dialog id="dialog"><form id="form"><h2 id="formTitle"></h2><div id="fields"></div><div class="dialogButtons"><button type="button" id="cancel">Odustani</button><button type="submit">Sačuvaj</button></div></form></dialog>
+<script src="assets/vendor/pdf.worker.offline.js"></script>
+<script src="assets/vendor/pdf.offline.js"></script>
+<script src="assets/app.js"></script>
+<dialog id="pdfImportDialog" class="pdf-import-dialog"><div class="pdf-import-shell"><div class="head"><div><h2>Uvoz materijala iz PDF kataloga</h2><p id="pdfImportStatus">Izaberi PDF katalog.</p></div><button id="closePdfImport" type="button" onclick="this.closest('dialog').close()">Zatvori</button></div><div id="pdfImportOptions" class="pdf-import-options"></div><div id="pdfImportResults" class="pdf-import-results"></div><div class="dialogButtons"><button id="cancelPdfImport" type="button" onclick="this.closest('dialog').close()">Odustani</button><button id="createPdfMaterials" type="button" class="green" onclick="event.preventDefault();window.createSelectedPdfMaterials()">Kreiraj izabrane materijale</button></div></div></dialog>
+</body>
+</html>
