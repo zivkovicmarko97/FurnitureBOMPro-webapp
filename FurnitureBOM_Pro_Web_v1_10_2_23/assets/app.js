@@ -1,9 +1,10 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)], KEY='fbp-web-v1.3', OLD_KEY='fbp-web-v1.2', LEGACY_KEY='fbp-web-v1.1';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let databaseLoadError=null;
 let db=load(), projectId=null, archivedId=null, elementId=null, previewMode='interior', selectedMaterialId=null;
-function load(){try{return JSON.parse(localStorage.getItem(KEY))||JSON.parse(localStorage.getItem(OLD_KEY))||JSON.parse(localStorage.getItem(LEGACY_KEY))||{projects:[],materials:[],elements:[]}}catch{return{projects:[],materials:[],elements:[]}}}
-function save(){localStorage.setItem(KEY,JSON.stringify(db));render()}
+function load(){try{for(const key of [KEY,OLD_KEY,LEGACY_KEY]){const stored=localStorage.getItem(key);if(stored===null)continue;const parsed=JSON.parse(stored);if(parsed===null)continue;const migrated=migrateDatabaseData(parsed);if(key!==KEY||parsed.schemaVersion!==migrated.schemaVersion)localStorage.setItem(KEY,JSON.stringify(migrated));return migrated}return migrateDatabaseData({projects:[],materials:[],elements:[],hardware:[]})}catch(error){databaseLoadError=new Error(`Lokalni podaci nisu učitani: ${error.message}`);return{projects:[],materials:[],elements:[],hardware:[],schemaVersion:CURRENT_DATA_SCHEMA_VERSION}}}
+function save(){if(databaseLoadError)throw new Error(`Čuvanje je blokirano dok se podaci ne oporave: ${databaseLoadError.message}`);localStorage.setItem(KEY,JSON.stringify(db));render()}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function project(){return db.projects.find(x=>x.id===projectId)} function element(){return db.elements.find(x=>x.id===elementId)}
 function material(id){return db.materials.find(x=>x.id===id)} function materialName(id){return material(id)?.name||'-'}
@@ -182,7 +183,7 @@ $('#pdf').onclick=printPdf;
 /* FurnitureBOM Pro v1.7 - hardware article library */
 let selectedHardwareId=null;
 const CATEGORY_LABELS={slider:'Klizač',hinge:'Šarka',handle:'Ručka',shelf_support:'Nosač police',rod:'Šipka / nosač'};
-function ensureHardwareLibrary(){if(!Array.isArray(db.hardware))db.hardware=[];if(!db.hardware.length){db.hardware=[
+function ensureHardwareLibrary(){if(databaseLoadError)return;if(!Array.isArray(db.hardware))db.hardware=[];if(!db.hardware.length){db.hardware=[
  {id:uid(),category:'slider',manufacturer:'Generički',model:'Kuglični bočni 500',sku:'KL-BALL-500',name:'Kuglični bočni klizač 500 mm',price:8.5,unit:'par',sideClearance:12.7,bottomClearance:12,length:500,loadCapacity:35},
  {id:uid(),category:'slider',manufacturer:'Generički',model:'Roler 500',sku:'KL-ROLLER-500',name:'Roler bočni klizač 500 mm',price:6.2,unit:'par',sideClearance:12.5,bottomClearance:15,length:500,loadCapacity:25},
  {id:uid(),category:'slider',manufacturer:'Generički',model:'Skriveni donji 500',sku:'KL-UNDER-500',name:'Skriveni donji klizač 500 mm',price:18,unit:'par',sideClearance:5,bottomClearance:21,length:500,loadCapacity:30},
@@ -335,7 +336,7 @@ function draw(){const c=$('#canvas'),ctx=c.getContext('2d'),e=element();ctx.clea
 /* FurnitureBOM Pro v1.9.5 - upward-opening doors for upper kitchen elements */
 FRONT_MODES.lift_up={label:'Podizna vrata — otvaranje nagore',hasDoor:true,externalDrawers:false,openShelves:false,liftUp:true};
 CATEGORY_LABELS.lift_support='Amortizer za podizanje';
-function ensureLiftSupportArticle(){ensureHardwareLibrary();if(!db.hardware.some(x=>x.category==='lift_support')){db.hardware.push({id:uid(),category:'lift_support',manufacturer:'Generički',model:'Gasni amortizer',sku:'AM-POD-100N',name:'Gasni amortizer za podizna vrata',price:7.5,unit:'kom',forceN:100,minDoorHeight:300,maxDoorHeight:900});localStorage.setItem(KEY,JSON.stringify(db))}}
+function ensureLiftSupportArticle(){if(databaseLoadError)return;ensureHardwareLibrary();if(!db.hardware.some(x=>x.category==='lift_support')){db.hardware.push({id:uid(),category:'lift_support',manufacturer:'Generički',model:'Gasni amortizer',sku:'AM-POD-100N',name:'Gasni amortizer za podizna vrata',price:7.5,unit:'kom',forceN:100,minDoorHeight:300,maxDoorHeight:900});localStorage.setItem(KEY,JSON.stringify(db))}}
 ensureLiftSupportArticle();
 function liftDoorFieldsHtml(f,i){return `<div class="lift-door-box"><strong>Podizna vrata gornjeg elementa</strong><div class="mini-grid"><div><label>Amortizer za podizanje</label><select name="field_${i}_liftHardwareId">${hardwareOptions('lift_support',f.liftHardwareId)}</select></div><div><label>Broj amortizera</label><select name="field_${i}_liftQty"><option value="1" ${(+f.liftQty||1)===1?'selected':''}>1 kom</option><option value="2" ${(+f.liftQty||1)===2?'selected':''}>2 kom</option></select></div></div><div class="lift-door-hint">Koristi se kada je tip fronta „Podizna vrata — otvaranje nagore“. Front koristi šarke na gornjoj ivici i amortizer za kontrolisano podizanje.</div></div>`}
 const v195NormalizeFieldConfig=normalizeFieldConfig;

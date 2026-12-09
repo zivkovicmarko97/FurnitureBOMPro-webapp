@@ -9,10 +9,13 @@
 - CSV/Excel i PDF/štampa.
 - Ispravna formula standardnih vrata.
 - Eksplicitno kantovanje gornje kratke ivice bočne stranice.
+- Verzijski JSON backup/restore sa pregledom, prenosivim teksturama, podešavanjima i lokalnom rollback kopijom; podržan je legacy raw DB format.
+- Šema baze v1 i migracija starih neversionisanih podataka; nepoznata novija šema se čuva netaknuta i otvara read-only oporavak preko backupa.
+- Unapređen editor elemenata sa grupisanim sekcijama, uslovnim kontrolama, očuvanjem skrivenih vrednosti, validacijom uživo, 2D pregledom i automatskim nacrtom.
 
 ## Sledeće faze
-1. JSON backup/restore i migracije podataka.
-2. Posebni editori za svaki tip nameštaja.
+1. Pri svakoj budućoj promeni šeme dodati odgovarajući migracioni korak i fixture starog backup-a.
+2. Razdvojiti elemente po tipu u namenske tokove editovanja, uz očuvanje postojećeg zajedničkog modela i obračuna.
 3. Prednji, bočni i gornji tehnički pogled sa kotama.
 4. WebGL 3D prikaz sa rotacijom i zumom.
 5. Optimizacija krojenja po formatima tabli i smeru godova.

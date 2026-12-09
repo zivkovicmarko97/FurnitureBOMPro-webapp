@@ -11,6 +11,10 @@
   <div><h1>FurnitureBOM Pro</h1><p>Web aplikacija za projektovanje i proizvodnu dokumentaciju</p></div>
   <strong id="activeProject" class="accessibility-only">Aktivni projekat: NEMA</strong>
 </header>
+<div id="dataLoadWarning" class="data-load-warning" role="alert" hidden>
+  <p id="dataLoadWarningText"></p>
+  <button id="recoverDataFromBackup" type="button">Uvezi backup za oporavak</button>
+</div>
 <main>
   <aside style="--sidebar-width:330px">
     <section class="card collapsible-card" data-panel="projects">
@@ -35,6 +39,13 @@
         <button id="deleteMaterial" class="red">Obriši</button>
       </div></div>
     </section>
+    <section class="card data-backup">
+      <div class="head"><h2>Backup podataka</h2></div>
+      <input id="backupFile" type="file" accept="application/json,.json" hidden>
+      <div class="actions"><button id="exportBackup">Izvezi backup</button><button id="selectBackup">Uvezi backup</button></div>
+      <button id="restorePreviousBackup" class="orange" type="button" hidden>Vrati stanje pre uvoza</button>
+      <p id="backupStatus" role="status" aria-live="polite"></p>
+    </section>
   </aside><div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Promeni širinu bočne kolone" tabindex="0"></div>
   <section class="work">
     <nav><button class="tab active" data-tab="preview">2D pregled</button><button class="tab" data-tab="cut">Krojna lista</button><button class="tab" data-tab="hardware">Okovi</button><button class="tab" data-tab="bom">BOM</button><button class="tab" data-tab="hardwareLibrary">Biblioteka okova</button></nav>
@@ -50,10 +61,26 @@
       <article id="hardwareLibrary" class="panel"><div class="head"><h2>Biblioteka okova</h2><div><button id="addHardware">+ Novi artikal</button><button id="editHardware">Izmeni</button><button id="deleteHardware" class="red">Obriši</button></div></div><div class="library-toolbar"><input id="hardwareSearch" placeholder="Pretraga po nazivu, proizvođaču ili šifri..."><select id="hardwareCategory"><option value="">Sve kategorije</option><option value="slider">Klizači</option><option value="hinge">Šarke</option><option value="handle">Ručke</option><option value="shelf_support">Nosači polica</option><option value="rod">Šipke i nosači</option><option value="lift_support">Amortizeri za podizanje</option></select></div><div id="hardwareLibraryBody"></div></article>
   </section>
 </main>
-<dialog id="dialog"><form id="form"><h2 id="formTitle"></h2><div id="fields"></div><div class="dialogButtons"><button type="button" id="cancel">Odustani</button><button type="submit">Sačuvaj</button></div></form></dialog>
+<dialog id="dialog"><form id="form"><h2 id="formTitle"></h2><div id="elementEditorLayout"><div id="fields"></div><aside id="elementEditorSummary" class="element-editor-summary" aria-label="Pregled elementa" hidden><div class="editor-summary-heading"><h3>Pregled uživo</h3><span id="elementEditorDraftStatus" role="status" aria-live="polite"></span></div><p id="elementEditorSummaryText"></p><div class="editor-preview-switch"><button type="button" class="active" data-editor-preview="interior">Unutrašnjost</button><button type="button" data-editor-preview="front">Frontovi</button></div><canvas id="elementEditorCanvas" width="520" height="320" aria-label="Dvodimenzionalni pregled elementa"></canvas><p id="elementEditorPartSummary" class="editor-part-summary"></p><div id="elementEditorErrors" class="editor-errors" role="alert" hidden></div></aside></div><div class="dialogButtons"><button type="button" id="cancel">Odustani</button><button type="submit">Sačuvaj</button></div></form></dialog>
+<dialog id="backupDialog" class="backup-dialog">
+  <h2>Pregled backupa</h2>
+  <div id="backupPreview"></div>
+  <p id="backupDialogError" role="alert"></p>
+  <div class="dialogButtons"><button id="cancelBackupRestore" type="button">Odustani</button><button id="confirmBackupRestore" class="orange" type="button" disabled>Zameni sve podatke</button></div>
+</dialog>
 <script src="assets/vendor/pdf.worker.offline.js"></script>
 <script src="assets/vendor/pdf.offline.js"></script>
+<script src="assets/migrations.js"></script>
 <script src="assets/app.js"></script>
+<script src="assets/editor.js"></script>
 <dialog id="pdfImportDialog" class="pdf-import-dialog"><div class="pdf-import-shell"><div class="head"><div><h2>Uvoz materijala iz PDF kataloga</h2><p id="pdfImportStatus">Izaberi PDF katalog.</p></div><button id="closePdfImport" type="button" onclick="this.closest('dialog').close()">Zatvori</button></div><div id="pdfImportOptions" class="pdf-import-options"></div><div id="pdfImportResults" class="pdf-import-results"></div><div class="dialogButtons"><button id="cancelPdfImport" type="button" onclick="this.closest('dialog').close()">Odustani</button><button id="createPdfMaterials" type="button" class="green" onclick="event.preventDefault();window.createSelectedPdfMaterials()">Kreiraj izabrane materijale</button></div></div></dialog>
+<script src="assets/backup.js"></script>
+<script>
+if (new URLSearchParams(window.location.search).get('run-regression-tests') === '1') {
+  const regressionScript = document.createElement('script');
+  regressionScript.src = 'tests/regression.js';
+  document.body.appendChild(regressionScript);
+}
+</script>
 </body>
 </html>

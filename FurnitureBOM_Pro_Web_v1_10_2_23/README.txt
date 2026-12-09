@@ -243,3 +243,11 @@ NOVO U v1.10.2:
 - Isecanje tekstura iz PDF stranice.
 - Pregled i korekcija pre kreiranja.
 - Lokalna obrada kroz ugrađeni PDF.js.
+
+BACKUP I VRAĆANJE PODATAKA:
+- U bočnoj koloni izaberite „Izvezi backup” da preuzmete JSON backup projekata, arhive, elemenata, materijala, okova i podešavanja.
+- Backup sadrži i prenosive teksture materijala; zbog njih fajl može biti veliki.
+- „Uvezi backup” prvo prikazuje sadržaj, a nakon potvrde zamenjuje sve trenutne podatke.
+- Pre zamene se čuva lokalna sigurnosna kopija, dostupna preko „Vrati stanje pre uvoza”.
+- Podržan je verzionisani backup format i legacy JSON koji sadrži direktno stanje aplikacije. Backup sa nedostajućom teksturom se odbija.
+- Neversionisana lokalna baza migrira se u šemu podataka v1. Ako aplikacija naiđe na noviju nepoznatu šemu, zaključava izmene i traži validan backup za oporavak umesto da prepiše podatke.
