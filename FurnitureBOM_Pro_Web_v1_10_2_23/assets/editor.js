@@ -22,6 +22,10 @@
     return Array.isArray(configs) ? configs.map(config => ({ ...config })) : [];
   }
 
+  function lowerKitchenMinimumHeight() {
+    return LOWER_KITCHEN_FEET_HEIGHT + LOWER_KITCHEN_WORKTOP_THICKNESS + lowerKitchenCarcassHeight({ height: 0 });
+  }
+
   function captureFieldConfigs(includeWidths) {
     if (restoringDraft) return;
     const cards = form.querySelectorAll('#fieldConfigContainer .field-card');
@@ -62,7 +66,8 @@
       partitions: +form.elements.partitions.value || 0,
       shelves: +form.elements.shelves.value || 0,
       fieldWidthMode: form.elements.fieldWidthMode.value,
-      corpusMaterialId: form.elements.corpusMaterialId.value
+      corpusMaterialId: form.elements.corpusMaterialId.value,
+      doorType: form.elements.doorType.value
     };
     editorSeed = { ...seed, ...values, fieldConfigs: editorMemory };
     const result = originalRenderFieldConfigurator(editorSeed);
@@ -91,19 +96,29 @@
     const template = document.createElement('template');
     template.innerHTML = elementForm(seed);
     const basics = ['type', 'name'].map(name => fieldContainer(template, name)).join('');
-    const dimensions = ['width', 'height', 'depth'].map(name => fieldContainer(template, name)).join('');
+    const dimensions = ['width', 'height', 'depth'].map(name => fieldContainer(template, name)).join('') +
+      '<div class="element-editor-field" data-editor-field="lowerKitchenDimensions"><div class="kitchen-config-note"><strong>Konstrukcija donje kuhinje</strong><span data-editor-field="lowerKitchenDimensionsText"></span></div></div>' +
+      '<div class="element-editor-field" data-editor-field="upperKitchenDimensions"><div class="kitchen-config-note"><strong>Zidno kačenje gornjeg elementa</strong><span data-editor-field="upperKitchenDimensionsText"></span></div></div>';
     const layout = ['shelves', 'partitions', 'fieldWidthMode'].map(name => fieldContainer(template, name)).join('');
     const materials = ['corpusMaterialId', 'frontMaterialId', 'backMaterialId'].map(name => fieldContainer(template, name)).join('');
-    const legacy = ['doors', 'drawers', 'doorType'].map(name => fieldContainer(template, name)).join('');
+    const doorType = fieldContainer(template, 'doorType');
+    const legacy = ['doors', 'drawers'].map(name => fieldContainer(template, name)).join('');
     const config = template.content.querySelector('#fieldConfigContainer');
     const configWrapper = document.createElement('div');
     configWrapper.className = 'element-editor-field';
     configWrapper.dataset.editorField = 'fieldConfigContainer';
     if (config) configWrapper.appendChild(config);
+    const doorTypeSection = sectionMarkup(
+      'fronts',
+      'Vrata garderobera',
+      `<div class="unified-note" data-editor-field="doorTypeNote">Tip konstrukcije utiče na zazore pri proračunu. Raspored vrata i spoljnih fioka određuje se zasebno u svakom polju.</div>${doorType}`,
+      true
+    );
     const sections = [
       sectionMarkup('identity', 'Osnovno', basics, true),
       sectionMarkup('dimensions', 'Dimenzije', dimensions, true),
       sectionMarkup('layout', 'Unutrašnja organizacija', layout + configWrapper.outerHTML, true),
+      doorTypeSection,
       sectionMarkup('materials', 'Materijali', materials, true),
       sectionMarkup('legacy', 'Dodatna podešavanja', legacy, false)
     ];
@@ -213,6 +228,11 @@
     errorsBox.hidden = false;
   }
 
+  function hasCurrentFieldWidths() {
+    const count = (+form.elements.partitions.value || 0) + 1;
+    return Array.from({ length: count }, (_, index) => form.elements.namedItem(`field_${index}_width`)).every(Boolean);
+  }
+
   function validateEditorForm() {
     const errors = [];
     const add = (field, message) => errors.push({ field, message });
@@ -229,6 +249,9 @@
     ['width', 'height', 'depth'].forEach(field => {
       if (!Number.isFinite(number(field)) || number(field) <= 0) add(field, 'Dimenzija mora biti pozitivan broj.');
     });
+    if (type === 'Donji kuhinjski' && Number.isFinite(number('height')) && number('height') > 0 && number('height') < lowerKitchenMinimumHeight()) {
+      add('height', `Ukupna visina donjeg elementa mora biti najmanje ${lowerKitchenMinimumHeight()} mm.`);
+    }
     if (!integer('partitions', 0, 20)) add('partitions', 'Broj vertikalnih pregrada mora biti ceo broj od 0 do 20.');
     if (!integer('shelves', 0, 100)) add('shelves', 'Podrazumevani broj polica mora biti ceo broj od 0 do 100.');
     if (!supportsUnifiedFields(type)) return errors;
@@ -252,7 +275,7 @@
       if (!integer(shelvesName, 0, 20)) add(shelvesName, `Broj polica u polju ${index + 1} mora biti ceo broj od 0 do 20.`);
       const drawersName = `field_${index}_drawers`;
       if (!integer(drawersName, 0, 8)) add(drawersName, `Broj fioka u polju ${index + 1} mora biti ceo broj od 0 do 8.`);
-      if (value(`field_${index}_rod`) === '1' && number(`field_${index}_rodHeight`) < 200) {
+      if (type === 'Garderober' && value(`field_${index}_rod`) === '1' && number(`field_${index}_rodHeight`) < 200) {
         add(`field_${index}_rodHeight`, `Visina šipke u polju ${index + 1} mora biti najmanje 200 mm.`);
       }
     }
@@ -263,28 +286,129 @@
     return errors;
   }
 
+  function setCardControlVisibility(control, visible) {
+    if (!control) return;
+    control.hidden = !visible;
+    const label = control.previousElementSibling;
+    if (label?.tagName === 'LABEL') label.hidden = !visible;
+  }
+
   function refreshConditionalFields() {
     if (!dialog.classList.contains('element-editor-open')) return;
     const type = form.elements.type.value;
     const supported = supportsUnifiedFields(type);
     const config = form.querySelector('[data-editor-field="fieldConfigContainer"]');
     const legacy = form.querySelector('[data-section="legacy"]');
+    const typeLabels = {
+      'Garderober': {
+        dimensions: 'Dimenzije garderobera',
+        layout: 'Organizacija garderobera',
+        config: 'Podešavanje polja garderobera',
+        fronts: 'Vrata garderobera',
+        note: 'Za svako polje garderobera podesite police, šipku, fioke i tip fronta.'
+      },
+      'Komoda': {
+        dimensions: 'Dimenzije komode',
+        layout: 'Raspored fioka i polica',
+        config: 'Podešavanje polja komode',
+        fronts: 'Vrata komode',
+        note: 'Za svako polje komode podesite police, fioke, tip fronta i klizače.'
+      },
+      'Donji kuhinjski': {
+        dimensions: 'Dimenzije donjeg kuhinjskog elementa',
+        layout: 'Raspored korpusa i frontova',
+        config: 'Podešavanje polja donje kuhinje',
+        fronts: 'Frontovi donje kuhinje',
+        note: 'Po polju podesite police, fioke i frontove; radna ploča i stopice obračunavaju se automatski.'
+      },
+      'Gornji kuhinjski': {
+        dimensions: 'Dimenzije gornjeg kuhinjskog elementa',
+        layout: 'Raspored gornjeg kuhinjskog elementa',
+        config: 'Podešavanje polja gornje kuhinje',
+        fronts: 'Frontovi gornje kuhinje',
+        note: 'Za svako polje gornjeg kuhinjskog elementa podesite police i tip fronta.'
+      }
+    };
+    const labels = typeLabels[type] || typeLabels.Garderober;
+    dialog.dataset.elementType = type;
+    const dimensionsTitle = form.querySelector('[data-section="dimensions"] > summary');
+    const layoutTitle = form.querySelector('[data-section="layout"] > summary');
+    const frontsSection = form.querySelector('[data-section="fronts"]');
+    const frontsTitle = frontsSection?.querySelector(':scope > summary');
+    const doorTypeLabel = form.querySelector('[data-editor-field="doorType"] label');
+    const lowerKitchen = type === 'Donji kuhinjski';
+    const widthLabel = form.querySelector('[data-editor-field="width"] label');
+    const heightLabel = form.querySelector('[data-editor-field="height"] label');
+    const depthLabel = form.querySelector('[data-editor-field="depth"] label');
+    const partitionsLabel = form.querySelector('[data-editor-field="partitions"] label');
+    const lowerKitchenDimensions = form.querySelector('[data-editor-field="lowerKitchenDimensions"]');
+    const lowerKitchenDimensionsText = form.querySelector('[data-editor-field="lowerKitchenDimensionsText"]');
+    const upperKitchenDimensions = form.querySelector('[data-editor-field="upperKitchenDimensions"]');
+    const upperKitchenDimensionsText = form.querySelector('[data-editor-field="upperKitchenDimensionsText"]');
+    const upperKitchen = type === 'Gornji kuhinjski';
+    if (dimensionsTitle) dimensionsTitle.textContent = labels.dimensions;
+    if (layoutTitle) layoutTitle.textContent = labels.layout;
+    if (frontsTitle) frontsTitle.textContent = labels.fronts;
+    if (frontsSection) frontsSection.hidden = type !== 'Garderober';
+    if (doorTypeLabel) doorTypeLabel.textContent = 'Konstrukcija vrata';
+    if (widthLabel) widthLabel.textContent = lowerKitchen ? 'Širina korpusa i radne ploče (mm)' : 'Širina (mm)';
+    if (heightLabel) heightLabel.textContent = lowerKitchen ? 'Ukupna visina sa stopicama i pločom (mm)' : 'Visina (mm)';
+    if (depthLabel) depthLabel.textContent = lowerKitchen ? 'Dubina korpusa (mm)' : 'Dubina (mm)';
+    if (partitionsLabel) partitionsLabel.textContent = lowerKitchen ? 'Vertikalne pregrade (utiču na stopice)' : 'Vertikalne pregrade';
+    if (lowerKitchenDimensions) lowerKitchenDimensions.hidden = !lowerKitchen;
+    if (lowerKitchenDimensionsText && lowerKitchen) {
+      const height = +form.elements.height.value || 0;
+      const depth = +form.elements.depth.value || 0;
+      const partitions = +form.elements.partitions.value || 0;
+      const carcassHeight = lowerKitchenCarcassHeight({ height });
+      const feetCount = lowerKitchenFeetCount({ partitions });
+      lowerKitchenDimensionsText.textContent = `Završna visina ${height} mm = 100 mm stopice + ${carcassHeight} mm korpus + 37 mm radna ploča. Radna ploča: ${depth} mm korpusa + 40 mm = ${depth + 40} mm. Stopice: 4 + 2 × ${partitions} pregrada = ${feetCount} kom.`;
+    }
+    if (upperKitchenDimensions) upperKitchenDimensions.hidden = !upperKitchen;
+    if (upperKitchenDimensionsText && upperKitchen) {
+      const width = +form.elements.width.value || 0;
+      const thickness = +(material(form.elements.corpusMaterialId.value)?.thickness || 18);
+      upperKitchenDimensionsText.textContent = `Unete dimenzije su spoljne mere korpusa (${width} × ${+form.elements.height.value || 0} × ${+form.elements.depth.value || 0} mm). Zidni veznik: ${width} - 2 × ${thickness} mm stranice = ${width - 2 * thickness} × 100 mm. Gornji element nema radnu ploču ni stopice.`;
+    }
+    if (form.elements.height) form.elements.height.min = lowerKitchen ? String(lowerKitchenMinimumHeight()) : '1';
+    const defaultShelvesLabel = form.querySelector('[data-editor-field="shelves"] label');
+    if (defaultShelvesLabel) defaultShelvesLabel.textContent = type === 'Komoda' ? 'Podrazumevane police po polju' : 'Podrazumevane police';
     if (config) config.hidden = !supported;
     if (legacy) legacy.hidden = supported;
+    const configHeading = config?.querySelector('.field-config h3');
+    if (configHeading) configHeading.textContent = labels.config;
+    const configNote = config?.querySelector('.unified-note');
+    if (configNote) configNote.textContent = labels.note;
     form.querySelectorAll('#fieldConfigContainer .field-card').forEach(card => {
       const prefix = card.querySelector('[name]')?.name.match(/^field_(\d+)_/)?.[1];
       if (prefix === undefined) return;
       const get = suffix => form.elements.namedItem(`field_${prefix}_${suffix}`);
       const rod = get('rod')?.value === '1';
       const drawers = Math.max(0, +get('drawers')?.value || 0);
+      const shelves = Math.max(0, +get('shelves')?.value || 0);
       const frontValue = get('frontMode')?.value || 'door_internal';
       const mode = frontMode(frontValue);
+      const rodControl = get('rod');
       const rodHeight = get('rodHeight');
-      if (rodHeight?.parentElement) rodHeight.parentElement.hidden = !rod;
+      if (rodControl?.parentElement) rodControl.parentElement.hidden = type !== 'Garderober';
+      if (rodHeight?.parentElement) rodHeight.parentElement.hidden = type !== 'Garderober' || !rod;
+      const shelfControl = get('shelves');
+      const shelfLabel = shelfControl?.previousElementSibling;
+      if (shelfLabel?.tagName === 'LABEL') shelfLabel.textContent = type === 'Komoda' ? 'Police u polju' : 'Police';
+      setCardControlVisibility(get('hingeHardwareId'), mode.hasDoor);
+      setCardControlVisibility(get('handleHardwareId'), mode.hasDoor || drawers > 0);
+      setCardControlVisibility(get('shelfSupportHardwareId'), shelves > 0);
+      setCardControlVisibility(get('rodHardwareId'), type === 'Garderober' && rod);
+      const hardwareBox = Array.from(card.querySelectorAll('.article-select')).find(box => !box.closest('.slider-box'));
+      if (hardwareBox) {
+        hardwareBox.hidden = Array.from(hardwareBox.querySelectorAll('select')).every(control => control.hidden);
+      }
       const sliderBox = card.querySelector('.slider-box');
       if (sliderBox) sliderBox.hidden = drawers === 0;
       const zone = get('drawerZoneHeight');
       if (zone?.parentElement) zone.parentElement.hidden = drawers === 0 || !mode.externalDrawers;
+      const drawerFit = card.querySelector('.inset-drawer-box:not(.texture-continuity-box)');
+      if (drawerFit) drawerFit.hidden = drawers === 0 || !mode.externalDrawers;
       const overrides = card.querySelector('.front-material-overrides');
       if (overrides) {
         const entries = overrides.querySelectorAll('.front-material-grid > div');
@@ -296,15 +420,18 @@
       const continuity = card.querySelector('.texture-continuity-box');
       if (continuity) continuity.hidden = !mode.hasDoor && (!mode.externalDrawers || drawers === 0);
       const liftBox = card.querySelector('.lift-door-box');
-      if (liftBox) liftBox.hidden = frontValue !== 'lift_up';
+      if (liftBox) liftBox.hidden = type !== 'Gornji kuhinjski' || frontValue !== 'lift_up';
+      const frontModeControl = get('frontMode');
+      const liftOption = frontModeControl?.querySelector('option[value="lift_up"]');
+      if (liftOption) liftOption.disabled = type !== 'Gornji kuhinjski';
       const divider = card.querySelector('.horizontal-divider-box');
-      if (divider) divider.hidden = drawers === 0;
+      if (divider) divider.hidden = !needsHorizontalDivider({ frontMode: frontValue, drawers });
     });
   }
 
   function renderEditorPreview() {
     if (!dialog.classList.contains('element-editor-open')) return;
-    if (form.elements.fieldWidthMode.value === 'equal') updateFieldWidthSummary();
+    if (form.elements.fieldWidthMode.value === 'equal' && hasCurrentFieldWidths()) updateFieldWidthSummary();
     const errors = validateEditorForm();
     const blockingErrors = errors.filter(error => error.field !== 'name');
     if (blockingErrors.length) {
@@ -390,7 +517,7 @@
       const values = recoveredDraft?.values || {};
       if (recoveredDraft) {
         restoringDraft = true;
-        ['type', 'width', 'height', 'depth', 'shelves', 'partitions', 'fieldWidthMode', 'corpusMaterialId'].forEach(name => {
+        ['type', 'width', 'height', 'depth', 'shelves', 'partitions', 'fieldWidthMode', 'corpusMaterialId', 'doorType'].forEach(name => {
           if (values[name] !== undefined) setControlValue(name, values[name]);
         });
       }
@@ -433,7 +560,7 @@
         skipWidthsForNextRender = true;
       }
     }
-    if (form.elements.fieldWidthMode.value === 'equal') updateFieldWidthSummary();
+    if (form.elements.fieldWidthMode.value === 'equal' && event.target.name !== 'partitions' && hasCurrentFieldWidths()) updateFieldWidthSummary();
     refreshConditionalFields();
     renderEditorPreview();
     queueDraftSave();
@@ -442,7 +569,7 @@
   form.addEventListener('change', event => {
     if (!dialog.classList.contains('element-editor-open')) return;
     const name = event.target.name;
-    const rerenderFields = ['type', 'partitions', 'fieldWidthMode', 'width', 'corpusMaterialId'].includes(name);
+    const rerenderFields = ['type', 'partitions', 'fieldWidthMode', 'width', 'height', 'depth', 'corpusMaterialId', 'doorType'].includes(name);
     if (name === 'fieldWidthMode' && lastWidthMode === 'manual' && form.elements.fieldWidthMode.value === 'equal' && !widthModeTransitionCaptured) {
       captureFieldConfigs(true);
     }

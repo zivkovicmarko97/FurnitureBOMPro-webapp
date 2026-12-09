@@ -44,7 +44,7 @@ dialog.element-editor-open #fields{min-width:0}
 .element-editor-section[open]>summary:after{content:"−"}
 .element-editor-section-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;padding:4px 12px 12px}
 .element-editor-section-content>.element-editor-field{min-width:0}
-.element-editor-section-content>.element-editor-field[data-editor-field="fieldConfigContainer"]{grid-column:1/-1}
+.element-editor-section-content>.element-editor-field[data-editor-field="fieldConfigContainer"],.element-editor-section-content>.element-editor-field[data-editor-field="lowerKitchenDimensions"],.element-editor-section-content>.element-editor-field[data-editor-field="upperKitchenDimensions"]{grid-column:1/-1}
 .element-editor-section-content .field label{margin-top:5px}
 .element-editor-section-content .field input,.element-editor-section-content .field select{margin:4px 0}
 .element-editor-summary{display:flex;flex-direction:column;gap:8px;align-self:start;position:sticky;top:0;width:auto;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:#f8fbfe}
