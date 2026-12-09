@@ -12,10 +12,14 @@
 - Verzijski JSON backup/restore sa pregledom, prenosivim teksturama, podešavanjima i lokalnom rollback kopijom; podržan je legacy raw DB format.
 - Šema baze v1 i migracija starih neversionisanih podataka; nepoznata novija šema se čuva netaknuta i otvara read-only oporavak preko backupa.
 - Unapređen editor elemenata sa grupisanim sekcijama, uslovnim kontrolama, očuvanjem skrivenih vrednosti, validacijom uživo, 2D pregledom i automatskim nacrtom.
+- Komoda pilot za editor po tipu: namenski nazivi i relevantne kontrole, uz očuvane skrivene vrednosti i postojeći model obračuna po poljima.
+- Garderober pilot za editor po tipu: vidljiv izbor konstrukcije vrata i obračun uvučenih zazora kroz isti model polja.
+- Donji kuhinjski pilot za editor po tipu: jasne ukupne dimenzije, prikaz konstrukcije radne ploče/stopica i validacija minimalne završne visine.
+- Gornji kuhinjski pilot za editor po tipu: objašnjenje spoljnih mera i zidnog veznika, uz vidljivu konfiguraciju podiznih frontova i amortizera.
 
 ## Sledeće faze
 1. Pri svakoj budućoj promeni šeme dodati odgovarajući migracioni korak i fixture starog backup-a.
-2. Razdvojiti elemente po tipu u namenske tokove editovanja, uz očuvanje postojećeg zajedničkog modela i obračuna.
+2. Tokovi editovanja po tipu za garderober, komodu i kuhinjske elemente su završeni; dalje izmene čuvaju zajednički model i obračun.
 3. Prednji, bočni i gornji tehnički pogled sa kotama.
 4. WebGL 3D prikaz sa rotacijom i zumom.
 5. Optimizacija krojenja po formatima tabli i smeru godova.
