@@ -211,6 +211,13 @@
       label: 'Otvara se prošireni editor sa pregledom uživo',
       passed: editorDialog.open && editorDialog.classList.contains('element-editor-open') && !document.getElementById('elementEditorSummary').hidden
     });
+    const wardrobeFronts = editorForm.querySelector('[data-section="fronts"]');
+    const wardrobeDoorType = editorForm.elements.namedItem('doorType');
+    editorChecks.push({
+      label: 'Garderober prikazuje kontrolu konstrukcije vrata',
+      passed: !wardrobeFronts.hidden && wardrobeDoorType.value === 'Standardna' &&
+        editorForm.querySelector('[data-editor-field="doorType"] label').textContent === 'Konstrukcija vrata'
+    });
     const shelves = editorForm.elements.namedItem('field_0_shelves');
     const rod = editorForm.elements.namedItem('field_0_rod');
     const rodHeight = editorForm.elements.namedItem('field_0_rodHeight');
@@ -229,6 +236,122 @@
     editorChecks.push({
       label: 'Skrivena kompatibilna polja ostaju uključena u podatke forme',
       passed: editorForm.elements.namedItem('doors').value === '2' && new FormData(editorForm).has('doors')
+    });
+    const wardrobeFrontMode = editorForm.elements.namedItem('field_0_frontMode');
+    wardrobeFrontMode.value = 'door_only';
+    wardrobeFrontMode.dispatchEvent(new Event('input', { bubbles: true }));
+    wardrobeFrontMode.dispatchEvent(new Event('change', { bubbles: true }));
+    const standardDoor = partsFor(normalized(Object.fromEntries(new FormData(editorForm))))
+      .find(part => part.name === 'Vrata polja 1');
+    wardrobeDoorType.value = 'Uvučena';
+    wardrobeDoorType.dispatchEvent(new Event('input', { bubbles: true }));
+    wardrobeDoorType.dispatchEvent(new Event('change', { bubbles: true }));
+    const insetDoor = partsFor(normalized(Object.fromEntries(new FormData(editorForm))))
+      .find(part => part.name === 'Vrata polja 1');
+    editorChecks.push({
+      label: 'Izbor uvučenih vrata osvežava zazore i obračun fronta',
+      passed: !!standardDoor && !!insetDoor && standardDoor.width > insetDoor.width &&
+        standardDoor.height > insetDoor.height && !!editorForm.querySelector('#fieldConfigContainer .front-gap-note')
+    });
+    const activeRod = editorForm.elements.namedItem('field_0_rod');
+    activeRod.value = '1';
+    activeRod.dispatchEvent(new Event('change', { bubbles: true }));
+    const activeRodHeight = editorForm.elements.namedItem('field_0_rodHeight');
+    activeRodHeight.value = '1550';
+    activeRodHeight.dispatchEvent(new Event('input', { bubbles: true }));
+    const elementType = editorForm.elements.namedItem('type');
+    elementType.value = 'Komoda';
+    elementType.dispatchEvent(new Event('input', { bubbles: true }));
+    elementType.dispatchEvent(new Event('change', { bubbles: true }));
+    const komodaRod = editorForm.elements.namedItem('field_0_rod');
+    const komodaRodHeight = editorForm.elements.namedItem('field_0_rodHeight');
+    const komodaConfig = editorForm.querySelector('#fieldConfigContainer');
+    editorChecks.push({
+      label: 'Konstrukcija vrata se skriva za komodu, ali ostaje u podacima',
+      passed: wardrobeFronts.hidden && new FormData(editorForm).has('doorType') &&
+        new FormData(editorForm).get('doorType') === 'Uvučena'
+    });
+    editorChecks.push({
+      label: 'Komoda ima nazive sekcija i podešavanja prilagođene svom tipu',
+      passed: editorForm.querySelector('[data-section="dimensions"] > summary').textContent === 'Dimenzije komode' &&
+        editorForm.querySelector('[data-section="layout"] > summary').textContent === 'Raspored fioka i polica' &&
+        komodaConfig.querySelector('.field-config h3').textContent === 'Podešavanje polja komode'
+    });
+    const komodaDraft = normalized(Object.fromEntries(new FormData(editorForm)));
+    editorChecks.push({
+      label: 'Skrivene postavke šipke ostaju sačuvane u modelu komode',
+      passed: komodaRod.parentElement.hidden && komodaRodHeight.parentElement.hidden &&
+        new FormData(editorForm).has('field_0_rodHeight') &&
+        komodaDraft.fieldConfigs[0].rod && komodaDraft.fieldConfigs[0].rodHeight === 1550
+    });
+    const liftOption = editorForm.querySelector('[name="field_0_frontMode"] option[value="lift_up"]');
+    editorChecks.push({
+      label: 'Podizni front nije dostupan za komodu',
+      passed: !!liftOption && liftOption.disabled
+    });
+    const setEditorControl = (name, value) => {
+      const control = editorForm.elements.namedItem(name);
+      control.value = value;
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+      return control;
+    };
+    setEditorControl('field_0_drawers', '2');
+    setEditorControl('field_0_frontMode', 'door_only');
+    const komodaParts = partsFor(normalized(Object.fromEntries(new FormData(editorForm))));
+    editorChecks.push({
+      label: 'Broj fioka iz podešavanja polja komode stiže do krojne liste',
+      passed: komodaParts.some(part => part.name === 'Stranica fioke - polje 1' && part.qty === 4)
+    });
+    setEditorControl('field_0_frontMode', 'door_external');
+    editorChecks.push({
+      label: 'Podešavanja klizača i položaja fronta prikazuju se za spoljne fioke',
+      passed: !editorForm.querySelector('#fieldConfigContainer .slider-box').hidden &&
+        !editorForm.querySelector('#fieldConfigContainer .inset-drawer-box:not(.texture-continuity-box)').hidden
+    });
+    setEditorControl('field_0_drawers', '0');
+    setEditorControl('field_0_frontMode', 'door_top_door_bottom');
+    editorChecks.push({
+      label: 'Podešavanje horizontalne pregrade dostupno je za vrata gore i dole bez fioka',
+      passed: !editorForm.querySelector('#fieldConfigContainer .horizontal-divider-box').hidden
+    });
+    setEditorControl('doorType', 'Standardna');
+    setEditorControl('type', 'Donji kuhinjski');
+    setEditorControl('height', '900');
+    setEditorControl('depth', '600');
+    setEditorControl('partitions', '1');
+    const lowerKitchenNote = editorForm.querySelector('[data-editor-field="lowerKitchenDimensionsText"]');
+    const lowerKitchenDraft = normalized(Object.fromEntries(new FormData(editorForm)));
+    const lowerKitchenParts = partsFor(lowerKitchenDraft);
+    editorChecks.push({
+      label: 'Donji element objašnjava završnu visinu, radnu ploču i stopice',
+      passed: editorForm.elements.height.min === '337' &&
+        editorForm.querySelector('[data-editor-field="height"] label').textContent === 'Ukupna visina sa stopicama i pločom (mm)' &&
+        lowerKitchenNote.textContent.includes('763 mm korpus') &&
+        lowerKitchenNote.textContent.includes('640 mm') &&
+        lowerKitchenNote.textContent.includes('6 kom') &&
+        editorForm.querySelector('#fieldConfigContainer .kitchen-height-note').textContent.includes('900 mm')
+    });
+    editorChecks.push({
+      label: 'Krojna lista iz donjeg kuhinjskog editora čuva postojeće mere',
+      passed: lowerKitchenParts.some(part => part.name === 'Bočna stranica' && part.width === 763) &&
+        lowerKitchenParts.some(part => part.name === 'Radna ploča 37 mm' && part.height === 640) &&
+        lowerKitchenFeetCount(lowerKitchenDraft) === 6
+    });
+    setEditorControl('height', '336');
+    editorForm.requestSubmit();
+    const lowerHeightError = Array.from(document.getElementById('elementEditorErrors').querySelectorAll('button'))
+      .find(button => button.textContent.includes('najmanje 337 mm'));
+    editorChecks.push({
+      label: 'Donji element odbija završnu visinu manju od minimalne konstrukcije',
+      passed: !!lowerHeightError
+    });
+    setEditorControl('height', '900');
+    editorChecks.push({
+      label: 'Donji kuhinjski tok ne prikazuje postavke garderobera',
+      passed: editorForm.querySelector('[data-section="fronts"]').hidden &&
+        !editorForm.querySelector('[name="field_0_rod"]') &&
+        editorForm.querySelector('[name="field_0_frontMode"] option[value="lift_up"]').disabled
     });
     const widthMode = editorForm.elements.namedItem('fieldWidthMode');
     widthMode.value = 'manual';
@@ -254,6 +377,31 @@
     editorChecks.push({
       label: 'Neispravne ručne širine prijavljuju grešku i vode do odgovarajućeg polja',
       passed: !editorErrors.hidden && !!widthError && document.activeElement.name === 'field_0_width'
+    });
+    setEditorControl('fieldWidthMode', 'equal');
+    setEditorControl('type', 'Gornji kuhinjski');
+    setEditorControl('width', '800');
+    setEditorControl('height', '720');
+    setEditorControl('depth', '350');
+    setEditorControl('partitions', '0');
+    const upperKitchenNote = editorForm.querySelector('[data-editor-field="upperKitchenDimensionsText"]');
+    editorChecks.push({
+      label: 'Gornji element objašnjava spoljne mere i zidni veznik',
+      passed: !editorForm.querySelector('[data-editor-field="upperKitchenDimensions"]').hidden &&
+        editorForm.querySelector('[data-editor-field="lowerKitchenDimensions"]').hidden &&
+        upperKitchenNote.textContent.includes('800 × 720 × 350 mm') &&
+        upperKitchenNote.textContent.includes('800 - 2 × 18 mm stranice = 764 × 100 mm') &&
+        upperKitchenNote.textContent.includes('nema radnu ploču ni stopice')
+    });
+    setEditorControl('field_0_frontMode', 'lift_up');
+    setEditorControl('field_0_liftQty', '2');
+    const upperKitchenDraft = normalized(Object.fromEntries(new FormData(editorForm)));
+    const upperKitchenParts = partsFor(upperKitchenDraft);
+    editorChecks.push({
+      label: 'Podizni front gornjeg elementa čuva amortizere i zidni veznik u krojnoj listi',
+      passed: !editorForm.querySelector('.lift-door-box').hidden &&
+        upperKitchenParts.some(part => part.name === 'Podizni front polja 1' && part.opening === 'nagore' && part.liftQty === 2) &&
+        upperKitchenParts.some(part => part.name === 'Vešalica/zidni veznik' && part.width === 764 && part.height === 100)
     });
     const draftName = editorForm.elements.namedItem('name');
     draftName.value = 'Sačuvani nacrt';
