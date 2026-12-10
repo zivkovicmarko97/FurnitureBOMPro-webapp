@@ -119,6 +119,7 @@
       sectionMarkup('dimensions', 'Dimenzije', dimensions, true),
       sectionMarkup('layout', 'Unutrašnja organizacija', layout + configWrapper.outerHTML, true),
       doorTypeSection,
+      sectionMarkup('mounting', 'Kote montaže i bušenja', technicalMountingPointsMarkup(seed.mountingPoints), false),
       sectionMarkup('materials', 'Materijali', materials, true),
       sectionMarkup('legacy', 'Dodatna podešavanja', legacy, false)
     ];
@@ -252,6 +253,25 @@
     if (type === 'Donji kuhinjski' && Number.isFinite(number('height')) && number('height') > 0 && number('height') < lowerKitchenMinimumHeight()) {
       add('height', `Ukupna visina donjeg elementa mora biti najmanje ${lowerKitchenMinimumHeight()} mm.`);
     }
+    if (!integer('mountingPointCount', 0, 100)) add('mountingPointCount', 'Broj tačaka montaže mora biti ceo broj od 0 do 100.');
+    const formValues = Object.fromEntries(new FormData(form));
+    const mountingPoints = technicalMountingPointsFromValues(formValues);
+    mountingPoints.forEach((point, index) => {
+      const field = key => `mountingPoint_${index}_${key}`;
+      const hasData = !!(point.hardwareId || point.component || point.x !== null || point.y !== null ||
+        point.diameter !== null || point.depth !== null);
+      if (!hasData) return;
+      if (point.hardwareId && !hardwareById(point.hardwareId)) add(field('hardwareId'), 'Izabrani artikal okova ne postoji u biblioteci.');
+      if (!point.hardwareId && !point.component) add(field('component'), 'Izaberite artikal okova ili unesite naziv komponente.');
+      if (!['front', 'side', 'top'].includes(point.view)) add(field('view'), 'Izaberite prednji, bočni ili pogled odozgo.');
+      const maxX = point.view === 'side' ? number('depth') : number('width');
+      const maxY = point.view === 'top' ? number('depth') : number('height');
+      if (point.x === null || point.x < 0 || point.x > maxX) add(field('x'), 'X koordinata mora biti unutar dimenzije izabranog pogleda.');
+      if (point.y === null || point.y < 0 || point.y > maxY) add(field('y'), 'Y koordinata mora biti unutar dimenzije izabranog pogleda.');
+      const dimensions = technicalPointResolvedDimensions(point);
+      if (!Number.isFinite(dimensions.diameter) || dimensions.diameter <= 0) add(field('diameter'), 'Unesite prečnik rupe ili povežite artikal sa definisanim prečnikom.');
+      if (!Number.isFinite(dimensions.depth) || dimensions.depth <= 0) add(field('depth'), 'Unesite dubinu rupe ili povežite artikal sa definisanom dubinom.');
+    });
     if (!integer('partitions', 0, 20)) add('partitions', 'Broj vertikalnih pregrada mora biti ceo broj od 0 do 20.');
     if (!integer('shelves', 0, 100)) add('shelves', 'Podrazumevani broj polica mora biti ceo broj od 0 do 100.');
     if (!supportsUnifiedFields(type)) return errors;
@@ -487,7 +507,10 @@
     lastWidthMode = seed.fieldWidthMode || 'equal';
     dialog.classList.add('element-editor-open');
     editorSummary.hidden = false;
-    showForm(title, elementEditorMarkup(seed), data => {
+    const markupSeed = recoveredDraft && Object.prototype.hasOwnProperty.call(recoveredDraft.values, 'mountingPointCount')
+      ? { ...seed, mountingPoints: technicalMountingPointsFromValues(recoveredDraft.values) }
+      : seed;
+    showForm(title, elementEditorMarkup(markupSeed), data => {
       const errors = validateEditorForm();
       if (errors.length) {
         submitAttempted = true;
@@ -512,6 +535,7 @@
       return true;
     }, () => {
       form.noValidate = true;
+      initializeTechnicalMountingPointEditor(form);
       errorsBox.hidden = true;
       setDraftStatus(loaded.error || 'Nacrt se čuva automatski.', !!loaded.error);
       const values = recoveredDraft?.values || {};

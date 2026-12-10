@@ -7,6 +7,11 @@ Pokretanje:
 
 Podaci se čuvaju lokalno u browseru.
 
+SERVERSKI BACKEND (opciono, u izradi):
+- FastAPI/PostgreSQL osnova nalazi se u folderu backend.
+- Uputstvo za lokalno pokretanje, konfiguraciju i testove: backend/README.md.
+- Postojeći lokalni podaci se ne sinhronizuju automatski; cloud prijava i sinhronizacija još nisu povezane sa interfejsom.
+
 VAŽNE ISPRAVKE v1.1:
 - Bočna stranica 2400 x 600 ima kantovanje Prednja (2400) i Gornja (600), ABS 2 mm.
 - Standardna vrata: (ukupna širina ormara - 3 mm između svakih vrata) / broj vrata.

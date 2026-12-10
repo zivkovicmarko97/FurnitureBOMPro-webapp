@@ -121,11 +121,90 @@
       ['Vertikalna pregrada je 864 × 350 mm', p => p.some(x => x.name === 'Vertikalna pregrada' && x.width === 864 && x.height === 350)]
     ]);
 
+    const technicalFixture = {
+      ...base, type: 'Donji kuhinjski', name: 'Tehnički test', width: 1200, height: 900, depth: 600, partitions: 1,
+      fieldConfigs: [{ shelves: 1, frontMode: 'door_only' }, { drawers: 2, drawerZoneHeight: 420, frontMode: 'door_external' }]
+    };
+    const technicalData = technicalDimensionData(technicalFixture);
+    results.push({
+      name: 'Tehničke kote — izvedene dimenzije',
+      assertions: [
+        { label: 'Raščlanjuje ukupne mere i konstrukciju donje kuhinje', passed: technicalData.overall.width === 1200 && technicalData.construction.carcassHeight === 763 && technicalData.construction.feetHeight === 100 && technicalData.construction.worktopThickness === 37 && technicalData.construction.worktopDepth === 640 && technicalData.construction.feetCount === 6 },
+        { label: 'Uključuje širine/X položaje polja, kote polica i fioka i dimenzije frontova', passed: technicalData.fields.length === 2 && technicalData.fields[0].x === 18 && technicalData.fields[0].shelfPositions[0] === 418.5 && technicalData.fields[1].drawerZoneY === 380 && technicalDimensionRows(technicalFixture).some(row => row.name === 'Vrata polja 1' && row.dimensions.includes('mm')) },
+        { label: 'Prikazuje debljinu radne ploče iz modela, ne debljinu korpusa', passed: technicalDimensionRows(technicalFixture).some(row => row.name === 'Radna ploča 37 mm' && row.thickness === 37) },
+        { label: 'Dimenzioni raspored ne izmišlja koordinate montaže', passed: technicalDimensionScheduleHtml(technicalFixture).includes('Nema unetih koordinata montaže') }
+      ]
+    });
+    const wardrobeTechnicalFixture = {
+      ...base, type: 'Garderober', name: 'Garderober kote', width: 1200, height: 2400, depth: 600, partitions: 0,
+      fieldConfigs: [{ shelves: 1, frontMode: 'door_only' }]
+    };
+    const wardrobeTechnicalData = technicalDimensionData(wardrobeTechnicalFixture);
+    results.push({
+      name: 'Tehničke kote — garderober sa soklom',
+      assertions: [
+        { label: 'Razdvaja visinu bočnih stranica, korisnu visinu i soklu', passed: wardrobeTechnicalData.construction.carcassHeight === 2400 && wardrobeTechnicalData.construction.usableHeight === 2370 && wardrobeTechnicalData.construction.plinthHeight === 30 },
+        { label: 'Kota police prati korisnu visinu garderobera', passed: wardrobeTechnicalData.fields[0].shelfPositions[0] === 1185 && technicalDimensionRows(wardrobeTechnicalFixture).some(row => row.name === 'Bočna stranica' && row.dimensions === '2400 × 600 mm') }
+      ]
+    });
+    const wardrobe3DModel = cabinet3DModelData(wardrobeTechnicalFixture);
+    const wardrobe3DModelWithFronts = cabinet3DModelData(wardrobeTechnicalFixture, true);
+    const kitchen3DModel = cabinet3DModelData(technicalFixture);
+    const kitchen3DModelWithFronts = cabinet3DModelData(technicalFixture, true);
+    results.push({
+      name: '3D prikaz — model konstrukcije',
+      assertions: [
+        { label: 'Garderober zadržava bočne stranice visine 2400 mm i prednju soklu', passed: wardrobe3DModel.parts.some(part => part.name === 'Leva bočna stranica' && part.height === 2400) && wardrobe3DModel.parts.some(part => part.name === 'Prednja sokla garderobera' && part.y === 0 && part.height === 30) },
+        { label: 'Frontovi se prikazuju samo kada su uključeni', passed: !wardrobe3DModel.parts.some(part => part.name === 'Vrata polja 1') && wardrobe3DModelWithFronts.parts.some(part => part.name === 'Vrata polja 1') },
+        { label: 'Kuhinja koristi pregradu, postojeće police, završnu visinu i frontove', passed: kitchen3DModel.parts.some(part => part.name === 'Vertikalna pregrada 1') && kitchen3DModel.parts.filter(part => part.name.startsWith('Polica ')).length === 1 && kitchen3DModel.parts.some(part => part.name === 'Radna ploča' && part.height === 37 && part.y === 863) && kitchen3DModelWithFronts.parts.some(part => part.kind === 'front') }
+      ]
+    });
+
+    db.hardware.push({
+      id: 'mounting-hinge', category: 'hinge', manufacturer: 'Test', model: 'H-1', sku: 'H-1',
+      name: 'Šarka za regresiju', cupDiameter: 35, cupDepth: 12, mountingHoleDiameter: 5, mountingHoleDepth: 11,
+      mountingHoleSpacing: 32, mountingEdgeOffset: 4
+    });
+    const hardwareMetadata = hardwareFromData({
+      category: 'hinge', name: 'Test', manufacturer: 'Test', model: 'H-2', sku: 'H-2',
+      price: '1', unit: 'kom', cupDiameter: '35', cupDepth: '12',
+      mountingHoleDiameter: '5', mountingHoleDepth: '11', mountingHoleSpacing: '32', mountingEdgeOffset: '4'
+    }, { id: 'metadata-test' });
+    const legacyHardwareMetadata = hardwareFromData({
+      category: 'hinge', name: 'Stari artikal', manufacturer: 'Test', model: 'H-0', sku: 'H-0', price: '1', unit: 'kom'
+    }, { id: 'legacy-hardware' });
+    const newHardwareForm = hardwareForm();
+    const oldHardwareForm = hardwareForm({ id: 'legacy-hardware', category: 'hinge' });
+    results.push({
+      name: 'Okov — opciona geometrija montaže',
+      assertions: [
+        { label: 'Čuva unete prečnike, dubine, razmake i odstojanje od ivice', passed: hardwareMetadata.mountingHoleDiameter === 5 && hardwareMetadata.mountingHoleDepth === 11 && hardwareMetadata.mountingHoleSpacing === 32 && hardwareMetadata.mountingEdgeOffset === 4 },
+        { label: 'Stari artikli bez metapodataka ostaju validni i bez izmišljenih mera', passed: legacyHardwareMetadata.mountingHoleDiameter === null && legacyHardwareMetadata.mountingHoleDepth === null && legacyHardwareMetadata.mountingHoleSpacing === null && legacyHardwareMetadata.mountingEdgeOffset === null },
+        { label: 'Novi i stari artikli bez podataka ne dobijaju prečnike ili dubine kao podrazumevane vrednosti', passed: newHardwareForm.includes('name="cupDiameter" type="number" min="0" step="any" value=""') && newHardwareForm.includes('name="cupDepth" type="number" min="0" step="any" value=""') && newHardwareForm.includes('name="mountingHoleDiameter" type="number" min="0" step="any" value=""') && oldHardwareForm.includes('name="cupDiameter" type="number" min="0" step="any" value=""') && oldHardwareForm.includes('name="cupDepth" type="number" min="0" step="any" value=""') }
+      ]
+    });
+    const linkedPoint = { hardwareId: 'mounting-hinge', holeType: 'mounting', diameter: null, depth: null };
+    const linkedDimensions = technicalPointResolvedDimensions(linkedPoint);
+    const linkedPointMarkup = technicalMountingPointsMarkup([{ ...linkedPoint, view: 'front', x: 32, y: 80 }]);
+    const technicalPointElement = {
+      ...technicalFixture,
+      mountingPoints: [{ ...linkedPoint, component: 'Šarka', view: 'front', x: 32, y: 80 }]
+    };
+    results.push({
+      name: 'Koordinate montaže — prikaz i povezivanje sa okovom',
+      assertions: [
+        { label: 'Preuzima prečnik i dubinu iz izabranog artikla', passed: linkedDimensions.diameter === 5 && linkedDimensions.depth === 11 },
+        { label: 'Zadržava izabrani artikal pri ponovnom otvaranju editora', passed: linkedPointMarkup.includes('value="mounting-hinge" selected') },
+        { label: 'Prikazuje tačku, pogled i koordinatu u dimenzionom rasporedu', passed: technicalDimensionScheduleHtml(technicalPointElement).includes('D1') && technicalDimensionScheduleHtml(technicalPointElement).includes('Prednji') && technicalDimensionScheduleHtml(technicalPointElement).includes('32') },
+        { label: 'Tehnički list za štampu koristi kotirani prikaz i dimenzioni raspored', passed: printableElementGroup(technicalPointElement, 0).includes('Tehnički prikaz') && printableElementGroup(technicalPointElement, 0).includes('Koordinate rupa i montaže') }
+      ]
+    });
+
     const backupFixture = {
       projects: [{ id: 'archived', name: 'Arhiva', archived: true }],
-      elements: [],
+      elements: [{ id: 'element-with-hole', mountingPoints: [{ view: 'front', x: 32, y: 80, diameter: 5, depth: 11 }] }],
       materials: [{ id: 'decor', name: 'Dekor', hasTexture: true, textureDataUrl: 'data:image/png;base64,AA==' }],
-      hardware: [{ id: 'hinge' }]
+      hardware: [{ id: 'hinge', mountingHoleDiameter: 5, mountingHoleDepth: 11 }]
     };
     const versionedBackup = normalizeBackupPayload({
       format: BACKUP_FORMAT,
@@ -137,7 +216,7 @@
     results.push({
       name: 'Backup — verzionisani format',
       assertions: [
-        { label: 'Čuva arhivirane projekte, teksture i podešavanja', passed: versionedBackup.data.projects[0].archived && versionedBackup.data.materials[0].textureDataUrl === backupFixture.materials[0].textureDataUrl && versionedBackup.uxPrefs.canvasZoom === 1.2 }
+        { label: 'Čuva projekte, teksture, tačke montaže, metapodatke okova i podešavanja', passed: versionedBackup.data.projects[0].archived && versionedBackup.data.materials[0].textureDataUrl === backupFixture.materials[0].textureDataUrl && versionedBackup.data.elements[0].mountingPoints[0].x === 32 && versionedBackup.data.hardware[0].mountingHoleDiameter === 5 && versionedBackup.data.hardware[0].mountingHoleDepth === 11 && versionedBackup.uxPrefs.canvasZoom === 1.2 }
       ]
     });
 
@@ -200,6 +279,73 @@
       assertions: [{ label: 'Odbija noviju šemu umesto da je prepiše starijim podacima', passed: rejectsFutureSchema }]
     });
 
+    const quoteTestDb = db;
+    const quoteTestProjectId = projectId;
+    db = {
+      projects: [{ id: 'quote-project', name: 'Ponuda test', quote: { customerName: 'Kupac', markupPercent: 20, vatPercent: 20 } }],
+      elements: [],
+      materials: [
+        { id: 'quote-corpus', name: 'Korpus', thickness: 18, price: 10, priceSet: true },
+        { id: 'quote-front', name: 'Front', thickness: 18, price: 20, priceSet: true },
+        { id: 'quote-back', name: 'Leđa', thickness: 3, price: 5, priceSet: true }
+      ],
+      hardware: [{ id: 'quote-rod', name: 'Šipka', sku: 'SIP-1', unit: 'mm', price: 0.02, priceSet: true, endClearance: 10 }]
+    };
+    const quoteWardrobe = {
+      id: 'quote-wardrobe', projectId: 'quote-project', type: 'Garderober', name: 'Test garderober',
+      width: 600, height: 1200, depth: 500, partitions: 0, shelves: 0, doors: 0, drawers: 0,
+      corpusMaterialId: 'quote-corpus', frontMaterialId: 'quote-front', backMaterialId: 'quote-back',
+      fieldConfigs: [{ shelves: 0, rod: true, rodHardwareId: 'quote-rod', frontMode: 'open_only' }]
+    };
+    db.elements.push(quoteWardrobe);
+    const quoteWardrobeCosts = quoteElementCosts(quoteWardrobe);
+    const pricedRod = quoteWardrobeCosts.hardware.find(item => item.id === 'quote-rod');
+    const quotePricedSupportCosts = quoteElementCosts(quoteWardrobe, { rodSupportPrice: 0.5 });
+    const quoteLowerKitchenFeet = quoteHardwareLinesForElement({
+      type: 'Donji kuhinjski', width: 600, height: 900, depth: 600, partitions: 0,
+      shelves: 0, fieldConfigs: [{ shelves: 0, rod: false, drawers: 0, frontMode: 'open_only' }]
+    }, { lowerKitchenFootPrice: 1.25 });
+    const quoteSupport = quotePricedSupportCosts.hardware.find(item => item.name === 'Nosač šipke');
+    const quoteFeet = quoteLowerKitchenFeet.find(item => item.name === 'Podesiva stopica');
+    const quoteMaterialForm = materialForm({ name: 'Bez cene', price: 0 });
+    const quoteHardwareForm = hardwareForm({ name: 'Bez cene', price: 0 });
+    const quoteEmptyMaterial = materialFromForm({ name: 'Bez cene', price: '' }, { id: 'quote-empty' });
+    const quoteEmptyHardware = hardwareFromData({ name: 'Bez cene', price: '' }, { id: 'quote-empty-hardware' });
+    const quoteLaborSale = quoteSalePrices([
+      { element: { name: 'Element A' }, materialTotal: 100, hardwareTotal: 50, missing: [] }
+    ], { includeLabor: true, hours: 2, hourlyRate: 25, markupPercent: 20, vatPercent: 20 });
+    const quoteNoLaborSale = quoteSalePrices([
+      { element: { name: 'Element A' }, materialTotal: 100, hardwareTotal: 50, missing: [] }
+    ], { includeLabor: false, markupPercent: 20, vatPercent: 20 });
+    const quoteIncompleteSale = quoteSalePrices([
+      { element: { name: 'Element A' }, materialTotal: 100, hardwareTotal: 0, missing: ['Okov bez cene'] }
+    ], { includeLabor: false, markupPercent: 20, vatPercent: 20 });
+    const quoteInvalidVatSale = quoteSalePrices([
+      { element: { name: 'Element A' }, materialTotal: 100, hardwareTotal: 0, missing: [] }
+    ], { includeLabor: false, markupPercent: 20, vatPercent: 120 });
+    const quoteBackup = normalizeBackupPayload({
+      projects: [{ id: 'quote-project', name: 'Ponuda test', quote: { customerName: 'Kupac', markupPercent: 15 } }],
+      elements: [], materials: [], hardware: []
+    });
+    results.push({
+      name: 'Troškovnik i ponuda',
+      assertions: [
+        { label: 'Površina krojnog dela uzima u obzir širinu, visinu i količinu', passed: quotePartArea({ width: 500, height: 400, qty: 3 }) === 0.6 },
+        { label: 'Cena okova po milimetru koristi količinu i cenu iz biblioteke', passed: pricedRod?.qty === 554 && pricedRod.amount === 11.08 },
+        { label: 'Nepoznati nosači i cene se označavaju, a ne tretiraju kao nulti trošak', passed: quoteWardrobeCosts.missing.some(item => item.includes('Nosač šipke')) && quoteWardrobeCosts.materialTotal > 0 },
+        { label: 'Mogu ručno da se unesu cene nosača šipke i stopica po komadu', passed: quoteSupport?.known && quoteSupport.amount === 1 && quoteFeet?.qty === 4 && quoteFeet.price === 1.25 },
+        { label: 'Materijali i okovi bez cene ostaju prazni u editoru cena', passed: quoteMaterialForm.includes('name="price" type="number" min="0" step="any" value=""') && quoteHardwareForm.includes('name="price" type="number" min="0" step="any" value=""') && !quoteMaterialForm.includes('name="price" type="number" value="0" required') },
+        { label: 'Prazna cena se pamti kao nepoznata, a ne kao besplatna', passed: quoteEmptyMaterial.priceSet === false && quoteEmptyHardware.priceSet === false },
+        { label: 'Računa rad, uvećanje troška i PDV bez podrazumevanih tarifa', passed: quoteLaborSale.ready && quoteLaborSale.net === 240 && quoteLaborSale.vat === 48 && quoteLaborSale.total === 288 },
+        { label: 'Omogućava izostavljanje rada iz obračuna', passed: quoteNoLaborSale.ready && quoteNoLaborSale.lines.length === 1 && quoteNoLaborSale.total === 216 },
+        { label: 'Ne dozvoljava konačnu ponudu dok postoje nepoznati troškovi', passed: !quoteIncompleteSale.ready && quoteIncompleteSale.missing.includes('Okov bez cene') },
+        { label: 'Odbija neispravnu PDV stopu veću od 100%', passed: !quoteInvalidVatSale.ready && quoteInvalidVatSale.missing.some(item => item.includes('PDV stopa mora biti između')) },
+        { label: 'Podešavanja ponude se zadržavaju u backup-u projekta', passed: quoteBackup.data.projects[0].quote.customerName === 'Kupac' && quoteBackup.data.projects[0].quote.markupPercent === 15 }
+      ]
+    });
+    db = quoteTestDb;
+    projectId = quoteTestProjectId;
+
     projectId = `editor-regression-${Date.now()}`;
     editorTestDraftKey = `fbp-element-editor-draft-v1:${encodeURIComponent(projectId)}:new`;
     addElementButton.disabled = false;
@@ -211,6 +357,42 @@
       label: 'Otvara se prošireni editor sa pregledom uživo',
       passed: editorDialog.open && editorDialog.classList.contains('element-editor-open') && !document.getElementById('elementEditorSummary').hidden
     });
+    const mountingSection = editorForm.querySelector('[data-section="mounting"]');
+    editorChecks.push({
+      label: 'Editor ima sekciju za koordinate i dodavanje montažnih tačaka',
+      passed: !!mountingSection && mountingSection.querySelector('[name="mountingPointCount"]')?.value === '0' &&
+        mountingSection.textContent.includes('gornjeg levog ugla') && !!mountingSection.querySelector('[data-technical-point-add]')
+    });
+    mountingSection.open = true;
+    mountingSection.querySelector('[data-technical-point-add]').click();
+    const pointControl = key => editorForm.elements.namedItem(`mountingPoint_0_${key}`);
+    pointControl('hardwareId').value = 'mounting-hinge';
+    pointControl('hardwareId').dispatchEvent(new Event('change', { bubbles: true }));
+    pointControl('component').value = 'Šarka vrata';
+    pointControl('view').value = 'front';
+    pointControl('x').value = '32';
+    pointControl('y').value = '80';
+    pointControl('x').dispatchEvent(new Event('input', { bubbles: true }));
+    pointControl('y').dispatchEvent(new Event('input', { bubbles: true }));
+    const savedMountingPoint = normalized(Object.fromEntries(new FormData(editorForm))).mountingPoints[0];
+    const savedPointDimensions = technicalPointResolvedDimensions(savedMountingPoint);
+    editorChecks.push({
+      label: 'Editor čuva X/Y, pogled i podatke rupe iz izabranog okova',
+      passed: savedMountingPoint.hardwareId === 'mounting-hinge' && savedMountingPoint.view === 'front' &&
+        savedMountingPoint.x === 32 && savedMountingPoint.y === 80 && savedMountingPoint.diameter === null &&
+        savedPointDimensions.diameter === 5 && savedPointDimensions.depth === 11 &&
+        pointControl('diameter').placeholder.includes('iz biblioteke')
+    });
+    pointControl('x').value = '1300';
+    pointControl('x').dispatchEvent(new Event('input', { bubbles: true }));
+    editorForm.requestSubmit();
+    editorChecks.push({
+      label: 'Odbija koordinatu van granica izabranog pogleda',
+      passed: Array.from(document.getElementById('elementEditorErrors').querySelectorAll('button'))
+        .some(button => button.textContent.includes('X koordinata mora biti unutar'))
+    });
+    pointControl('x').value = '32';
+    pointControl('x').dispatchEvent(new Event('input', { bubbles: true }));
     const wardrobeFronts = editorForm.querySelector('[data-section="fronts"]');
     const wardrobeDoorType = editorForm.elements.namedItem('doorType');
     editorChecks.push({

@@ -4,7 +4,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let databaseLoadError=null;
 let db=load(), projectId=null, archivedId=null, elementId=null, previewMode='interior', selectedMaterialId=null;
 function load(){try{for(const key of [KEY,OLD_KEY,LEGACY_KEY]){const stored=localStorage.getItem(key);if(stored===null)continue;const parsed=JSON.parse(stored);if(parsed===null)continue;const migrated=migrateDatabaseData(parsed);if(key!==KEY||parsed.schemaVersion!==migrated.schemaVersion)localStorage.setItem(KEY,JSON.stringify(migrated));return migrated}return migrateDatabaseData({projects:[],materials:[],elements:[],hardware:[]})}catch(error){databaseLoadError=new Error(`Lokalni podaci nisu učitani: ${error.message}`);return{projects:[],materials:[],elements:[],hardware:[],schemaVersion:CURRENT_DATA_SCHEMA_VERSION}}}
-function save(){if(databaseLoadError)throw new Error(`Čuvanje je blokirano dok se podaci ne oporave: ${databaseLoadError.message}`);localStorage.setItem(KEY,JSON.stringify(db));render()}
+function save(){if(databaseLoadError)throw new Error(`Čuvanje je blokirano dok se podaci ne oporave: ${databaseLoadError.message}`);localStorage.setItem(KEY,JSON.stringify(db));window.dispatchEvent(new CustomEvent('fbp-local-data-saved'));render()}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function project(){return db.projects.find(x=>x.id===projectId)} function element(){return db.elements.find(x=>x.id===elementId)}
 function material(id){return db.materials.find(x=>x.id===id)} function materialName(id){return material(id)?.name||'-'}

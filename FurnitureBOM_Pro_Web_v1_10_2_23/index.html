@@ -9,7 +9,7 @@
 <body>
 <header>
   <div><h1>FurnitureBOM Pro</h1><p>Web aplikacija za projektovanje i proizvodnu dokumentaciju</p></div>
-  <strong id="activeProject" class="accessibility-only">Aktivni projekat: NEMA</strong>
+  <div class="header-actions"><button id="openCloudSync" type="button">Prijava / cloud</button><strong id="activeProject" class="accessibility-only">Aktivni projekat: NEMA</strong></div>
 </header>
 <div id="dataLoadWarning" class="data-load-warning" role="alert" hidden>
   <p id="dataLoadWarningText"></p>
@@ -48,16 +48,36 @@
     </section>
   </aside><div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Promeni širinu bočne kolone" tabindex="0"></div>
   <section class="work">
-    <nav><button class="tab active" data-tab="preview">2D pregled</button><button class="tab" data-tab="cut">Krojna lista</button><button class="tab" data-tab="hardware">Okovi</button><button class="tab" data-tab="bom">BOM</button><button class="tab" data-tab="hardwareLibrary">Biblioteka okova</button></nav>
+    <nav><button class="tab active" data-tab="preview">2D pregled</button><button class="tab" data-tab="cut">Krojna lista</button><button class="tab" data-tab="hardware">Okovi</button><button class="tab" data-tab="bom">BOM</button><button class="tab" data-tab="quote">Troškovnik i ponuda</button><button class="tab" data-tab="hardwareLibrary">Biblioteka okova</button></nav>
     <article id="preview" class="panel active">
-      <div class="head"><h2>Pregled elementa</h2><div class="view-switch"><button id="interiorView" class="view-btn active">Unutrašnjost</button><button id="frontView" class="view-btn">Frontovi</button><button id="sideView" class="view-btn">Bočni pogled</button><button id="topView" class="view-btn">Pogled odozgo</button><button id="technicalView" class="view-btn">Tehnički prikaz</button><button id="splitView" class="view-btn">Uporedni</button></div></div>
+      <div class="head"><h2>Pregled elementa</h2><div class="view-switch"><button id="interiorView" class="view-btn active">Unutrašnjost</button><button id="frontView" class="view-btn">Frontovi</button><button id="sideView" class="view-btn">Bočni pogled</button><button id="topView" class="view-btn">Pogled odozgo</button><button id="technicalView" class="view-btn">Tehnički prikaz</button><button id="splitView" class="view-btn">Uporedni</button><button id="model3dView" class="view-btn">3D prikaz</button></div></div>
       <div id="elementContext" class="element-context" aria-live="polite"></div><div id="viewLabel" class="view-label accessibility-only">Prikaz: unutrašnjost</div>
       <div class="canvas-toolbar" aria-label="Kontrole zumiranja"><button id="zoomOut" type="button" title="Smanji prikaz">−</button><output id="zoomValue">100%</output><button id="zoomIn" type="button" title="Povećaj prikaz">+</button><button id="zoomFit" type="button">Prilagodi</button><button id="zoomReset" type="button" title="Vrati prikaz na 100%">Resetuj</button></div>
-      <div id="canvasViewport" class="canvas-viewport"><div id="canvasStage" class="canvas-stage"><canvas id="canvas" width="1200" height="650"></canvas></div></div>
+      <div id="canvasViewport" class="canvas-viewport"><div id="canvasStage" class="canvas-stage"><canvas id="canvas" width="1200" height="650"></canvas><canvas id="model3dCanvas" width="1200" height="650" aria-label="Interaktivni 3D prikaz elementa" tabindex="0"></canvas><div id="model3dControls" class="model-3d-controls" aria-hidden="true"><label><input id="model3dShowFronts" type="checkbox"> Prikaži frontove</label><span>Prevucite za rotaciju · točkić miša za zum</span></div><div id="model3dStatus" class="model-3d-status" role="status" aria-live="polite"></div></div></div>
+      <div id="technicalDimensionSchedule" hidden></div>
     </article>
     <article id="cut" class="panel"><div class="head"><h2>Krojna lista</h2><div><button id="csv">Excel / CSV</button><button id="pdf">PDF / Štampaj</button></div></div><div id="cutBody"></div></article>
     <article id="hardware" class="panel"><h2>Okovi i bušenje</h2><div id="hardwareBody"></div></article>
     <article id="bom" class="panel"><h2>BOM po materijalu</h2><div id="bomBody"></div></article>
+    <article id="quote" class="panel">
+      <div class="head"><h2>Troškovnik i ponuda</h2><button id="printQuote" type="button" disabled>PDF / Štampaj ponudu</button></div>
+      <p id="quoteEmpty" class="quote-empty">Izaberite projekat za obračun troškova i pripremu ponude.</p>
+      <div id="quoteWorkspace" hidden>
+        <form id="quoteSettingsForm">
+        <section class="quote-section">
+          <div class="head"><h3>Podaci za ponudu</h3><div class="quote-save-actions"><span id="quoteSettingsStatus" role="status" aria-live="polite"></span><button id="saveQuoteSettings" type="button">Sačuvaj podešavanja</button></div></div>
+          <div id="quoteSettingsFields"></div>
+        </section>
+        <section class="quote-section">
+          <h3>Način obračuna</h3>
+          <div id="quoteCalculationFields"></div>
+          <p class="quote-hint">Unesi samo svoje cene i stope. Ako rad obračunavaš kroz maržu, isključi rad. Marža se primenjuje na direktne troškove i rad.</p>
+        </section>
+        </form>
+        <div id="quoteCosting"></div>
+        <div id="quoteReadiness" role="status" aria-live="polite"></div>
+      </div>
+    </article>
       <article id="hardwareLibrary" class="panel"><div class="head"><h2>Biblioteka okova</h2><div><button id="addHardware">+ Novi artikal</button><button id="editHardware">Izmeni</button><button id="deleteHardware" class="red">Obriši</button></div></div><div class="library-toolbar"><input id="hardwareSearch" placeholder="Pretraga po nazivu, proizvođaču ili šifri..."><select id="hardwareCategory"><option value="">Sve kategorije</option><option value="slider">Klizači</option><option value="hinge">Šarke</option><option value="handle">Ručke</option><option value="shelf_support">Nosači polica</option><option value="rod">Šipke i nosači</option><option value="lift_support">Amortizeri za podizanje</option></select></div><div id="hardwareLibraryBody"></div></article>
   </section>
 </main>
@@ -68,13 +88,85 @@
   <p id="backupDialogError" role="alert"></p>
   <div class="dialogButtons"><button id="cancelBackupRestore" type="button">Odustani</button><button id="confirmBackupRestore" class="orange" type="button" disabled>Zameni sve podatke</button></div>
 </dialog>
+<dialog id="cloudDialog" class="cloud-dialog">
+  <div class="cloud-dialog-head"><div><h2>Nalog i cloud podaci</h2><p>Lokalni podaci se ne šalju bez vaše potvrde.</p></div><button id="closeCloudDialog" type="button" aria-label="Zatvori">Zatvori</button></div>
+  <p id="cloudStatus" class="cloud-status" role="status" aria-live="polite">Povežite se sa serverom da biste nastavili.</p>
+  <p id="cloudInviteNotice" class="cloud-invite-notice" hidden><span id="cloudInviteMessage"></span><button id="ignoreCloudInvite" type="button">Ignoriši pozivnicu</button></p>
+  <section id="cloudAuthPanel" class="cloud-section">
+    <div class="cloud-auth-grid">
+      <form id="cloudLoginForm">
+        <h3>Prijava</h3>
+        <label>E-pošta<input name="email" type="email" autocomplete="username" required></label>
+        <label>Lozinka<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Prijavi se</button>
+      </form>
+      <div>
+        <button id="cloudMicrosoftLogin" class="cloud-microsoft" type="button" hidden>Prijava Microsoft nalogom</button>
+        <details><summary>Kreiraj nalog i radionicu</summary>
+          <form id="cloudRegisterForm">
+            <label>Ime<input name="display_name" autocomplete="name" maxlength="160" required></label>
+            <label>E-pošta<input name="email" type="email" autocomplete="email" required></label>
+            <label>Lozinka (najmanje 12 znakova)<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+            <label>Naziv radionice<input name="workspace_name" maxlength="160" value="Moja radionica" required></label>
+            <button type="submit">Kreiraj nalog</button>
+          </form>
+          <p class="cloud-note">Kreiranje naloga ne uvozi postojeće lokalne projekte. Uvoz birate naknadno.</p>
+        </details>
+        <details><summary>Zaboravljena lozinka</summary>
+          <form id="cloudResetForm">
+            <label>E-pošta<input name="email" type="email" autocomplete="email" required></label>
+            <button type="submit">Pošalji uputstvo za reset</button>
+          </form>
+        </details>
+      </div>
+    </div>
+  </section>
+  <section id="cloudAccountPanel" class="cloud-section" hidden>
+    <div class="cloud-account-head"><p id="cloudUserSummary"></p><div><button id="cloudLinkMicrosoft" type="button" hidden>Poveži Microsoft</button><button id="cloudLogout" class="red" type="button">Odjavi se</button></div></div>
+    <div class="cloud-workspace-row">
+      <label for="cloudWorkspaceSelect">Radni prostor</label>
+      <select id="cloudWorkspaceSelect"></select>
+      <button id="cloudRefresh" type="button">Osveži</button>
+      <button id="cloudCreateWorkspace" type="button">+ Novi</button>
+    </div>
+    <p id="cloudWorkspaceSummary" class="cloud-summary"></p>
+    <p id="cloudSyncInfo" class="cloud-sync-info" role="status" aria-live="polite"></p>
+    <div class="cloud-actions">
+      <button id="cloudUploadLocal" type="button" hidden>Pošalji lokalne podatke u cloud</button>
+      <button id="cloudRestoreRemote" class="orange" type="button" hidden>Uvezi cloud podatke u ovu aplikaciju</button>
+    </div>
+    <div class="cloud-actions cloud-backup-actions">
+      <button id="cloudExportLocal" type="button">Preuzmi lokalni backup</button>
+      <button id="cloudExportRemote" type="button" hidden>Preuzmi cloud backup</button>
+    </div>
+    <details id="cloudMembersPanel" class="cloud-members">
+      <summary>Članovi i pozivnice</summary>
+      <p id="cloudMembersList"></p>
+      <form id="cloudInviteForm">
+        <label>E-pošta člana<input name="email" type="email" required></label>
+        <label>Uloga<select name="role"><option value="editor">Urednik</option><option value="viewer">Pregled</option><option value="admin">Administrator</option></select></label>
+        <button type="submit">Pošalji pozivnicu</button>
+      </form>
+    </details>
+  </section>
+</dialog>
+<dialog id="cloudActionDialog" class="cloud-action-dialog">
+  <h2 id="cloudActionTitle"></h2>
+  <p id="cloudActionMessage"></p>
+  <label id="cloudPhraseWrap" hidden></label>
+  <div class="dialogButtons"><button id="cancelCloudAction" type="button">Odustani</button><button id="confirmCloudAction" type="button" class="orange">Nastavi</button></div>
+</dialog>
 <script src="assets/vendor/pdf.worker.offline.js"></script>
 <script src="assets/vendor/pdf.offline.js"></script>
 <script src="assets/migrations.js"></script>
 <script src="assets/app.js"></script>
+<script src="assets/technical-dimensions.js"></script>
+<script src="assets/technical-3d.js"></script>
 <script src="assets/editor.js"></script>
 <dialog id="pdfImportDialog" class="pdf-import-dialog"><div class="pdf-import-shell"><div class="head"><div><h2>Uvoz materijala iz PDF kataloga</h2><p id="pdfImportStatus">Izaberi PDF katalog.</p></div><button id="closePdfImport" type="button" onclick="this.closest('dialog').close()">Zatvori</button></div><div id="pdfImportOptions" class="pdf-import-options"></div><div id="pdfImportResults" class="pdf-import-results"></div><div class="dialogButtons"><button id="cancelPdfImport" type="button" onclick="this.closest('dialog').close()">Odustani</button><button id="createPdfMaterials" type="button" class="green" onclick="event.preventDefault();window.createSelectedPdfMaterials()">Kreiraj izabrane materijale</button></div></div></dialog>
 <script src="assets/backup.js"></script>
+<script src="assets/quote.js"></script>
+<script src="assets/cloud.js"></script>
 <script>
 if (new URLSearchParams(window.location.search).get('run-regression-tests') === '1') {
   const regressionScript = document.createElement('script');
