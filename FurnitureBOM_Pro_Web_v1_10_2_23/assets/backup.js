@@ -1,6 +1,8 @@
 const BACKUP_FORMAT = 'furniturebompro-backup';
 const BACKUP_FORMAT_VERSION = 1;
-const BACKUP_DB_NAME = 'FurnitureBOMBackupDB';
+const BACKUP_DB_NAME = new URLSearchParams(window.location.search).get('run-regression-tests') === '1'
+  ? `FurnitureBOMBackupDB-regression-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  : 'FurnitureBOMBackupDB';
 const BACKUP_STORE_NAME = 'snapshots';
 const BACKUP_SNAPSHOT_KEY = 'before-last-restore';
 

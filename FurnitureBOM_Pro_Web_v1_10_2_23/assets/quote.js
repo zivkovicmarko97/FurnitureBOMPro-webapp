@@ -77,17 +77,21 @@ function quoteHardwareLinesForElement(element,settings={}){
  if(element.type==='Donji kuhinjski')quoteHardwareLine(lines,'',lowerKitchenFeetCount(element),'Podesiva stopica','kom',settings.lowerKitchenFootPrice);
  return [...lines.values()];
 }
-function quoteElementCosts(element,settings={}){
+function quoteElementCosts(element,settings={},cuttingAllocations=null){
  const materialLines=new Map(),missing=[];
  for(const part of partsFor(element)){
   const area=quotePartArea(part);
   if(!area)continue;
   const record=quoteMaterialForPart(element,part),name=record?.name||part.material||'Materijal nije izabran',key=record?.id||name;
-  const row=materialLines.get(key)||{name,area:0,unitPrice:record?.price??null,amount:0,known:quoteEnteredPrice(record)};
+  const row=materialLines.get(key)||{name,area:0,wasteArea:0,chargeableArea:0,unitPrice:record?.price??null,amount:0,known:quoteEnteredPrice(record)};
   row.area+=area;
-  if(row.known)row.amount+=area*Number(row.unitPrice);
-  else missing.push(`Materijal „${name}“ nema unetu cenu po m².`);
+  if(!row.known)missing.push(`Materijal „${name}“ nema unetu cenu po m².`);
   materialLines.set(key,row);
+ }
+ for(const [key,row] of materialLines){
+  row.wasteArea=cuttingAllocations?.get(element.id)?.get(key)?.wasteArea||0;
+  row.chargeableArea=row.area+row.wasteArea;
+  if(row.known)row.amount=row.chargeableArea*Number(row.unitPrice);
  }
  const hardwareLines=quoteHardwareLinesForElement(element,settings);
  for(const row of hardwareLines){
@@ -103,13 +107,46 @@ function quoteElementCosts(element,settings={}){
   hardwareTotal:quoteMoney(hardware.reduce((sum,row)=>sum+row.amount,0))
  };
 }
-function quoteSalePrices(elementCosts,settings){
+function quoteCuttingCostModel(elements,record){
+ const {groups,unassigned}=cuttingGroupsFor(elements);
+ const settings=cuttingSettingsFor(record),byElement=new Map(),materials=[],missing=[];
+ if(unassigned.length)missing.push(`Materijal nije prepoznat za ${unassigned.length} delova krojne liste.`);
+ for(const group of groups){
+  const plan=renderCuttingGroup(group,settings);
+  const partArea=plan.partArea/1e6;
+  const complete=plan.unplacedCount===0;
+  const wasteArea=complete?plan.wasteArea/1e6:null;
+  const trimArea=complete?plan.trimArea/1e6:null;
+  const unitPrice=quoteEnteredPrice(group.material)?Number(group.material.price):null;
+  const wasteAmount=complete&&unitPrice!==null?quoteMoney(wasteArea*unitPrice):null;
+  if(!complete)missing.push(`Krojni plan za „${group.material.name}“ nije potpun; ${plan.unplacedCount} delova ne staje na izabrani format.`);
+  if(complete&&partArea>0){
+   const areaByElement=new Map();
+   for(const part of group.parts){
+    const area=quotePartArea(part);
+    areaByElement.set(part.elementId,(areaByElement.get(part.elementId)||0)+area);
+   }
+   for(const [elementId,elementArea] of areaByElement){
+    const allocation=byElement.get(elementId)||new Map();
+    allocation.set(group.id,{wasteArea:wasteArea*elementArea/partArea});
+    byElement.set(elementId,allocation);
+   }
+  }
+  materials.push({
+   id:group.id,name:group.material.name,sheetCount:plan.sheetCount,partArea,
+   purchasedArea:complete?plan.sheetArea/1e6:null,wasteArea,trimArea,trimMm:plan.trimMm,
+   unitPrice,wasteAmount,known:unitPrice!==null,complete,unplacedCount:plan.unplacedCount
+  });
+ }
+ return{byElement,materials,missing};
+}
+function quoteSalePrices(elementCosts,settings,extraMissing=[]){
  const markup=quoteOptionalNumber(settings.markupPercent),vat=quoteOptionalNumber(settings.vatPercent);
  const includeLabor=settings.includeLabor!==false;
  const hours=includeLabor?quoteOptionalNumber(settings.hours):0;
  const hourlyRate=includeLabor?quoteOptionalNumber(settings.hourlyRate):0;
  const laborCost=includeLabor&&hours!==null&&hourlyRate!==null?quoteMoney(hours*hourlyRate):0;
- const missing=[...elementCosts.flatMap(row=>row.missing)];
+ const missing=[...extraMissing,...elementCosts.flatMap(row=>row.missing)];
  if(!elementCosts.length)missing.push('Dodaj najmanje jedan element projektu.');
  if(includeLabor&&(hours===null||hourlyRate===null))missing.push('Unesi broj sati i satnicu ili isključi obračun rada.');
  if(markup===null)missing.push('Unesi procenat uvećanja troška / marže.');
@@ -124,10 +161,12 @@ function quoteSalePrices(elementCosts,settings){
 }
 function quoteBuildModel(record=project()){
  if(!record)return null;
- const settings=record.quote||{},elements=db.elements.filter(element=>element.projectId===record.id).map(element=>quoteElementCosts(element,settings));
- const sale=quoteSalePrices(elements,settings);
+ const settings=record.quote||{},projectElements=db.elements.filter(element=>element.projectId===record.id);
+ const cutting=quoteCuttingCostModel(projectElements,record);
+ const elements=projectElements.map(element=>quoteElementCosts(element,settings,cutting.byElement));
+ const sale=quoteSalePrices(elements,settings,cutting.missing);
  return{
-  record,settings,elements,sale,
+  record,settings,elements,sale,materialWaste:cutting.materials,
   materialTotal:quoteMoney(elements.reduce((sum,row)=>sum+row.materialTotal,0)),
   hardwareTotal:quoteMoney(elements.reduce((sum,row)=>sum+row.hardwareTotal,0)),
   directTotal:quoteMoney(elements.reduce((sum,row)=>sum+row.materialTotal+row.hardwareTotal,0))
@@ -162,13 +201,17 @@ function quoteCostingMarkup(model){
   const warnings=row.missing.length?`<ul class="quote-warnings">${row.missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'';
   return `<tr><td><strong>${esc(row.element.name||row.element.type)}</strong><small>${row.element.width} × ${row.element.height} × ${row.element.depth} mm</small></td><td>${quoteFormatMoney(row.materialTotal)}</td><td>${quoteFormatMoney(row.hardwareTotal)}</td><td>${quoteFormatMoney(row.materialTotal+row.hardwareTotal)}</td></tr>${warnings?`<tr><td colspan="4">${warnings}</td></tr>`:''}`;
  }).join('');
- const materialDetails=model.elements.flatMap(row=>row.materials.map(item=>`<tr><td>${esc(row.element.name||row.element.type)}</td><td>${esc(item.name)}</td><td>${item.area.toFixed(3)} m²</td><td>${item.known?`${quoteFormatMoney(item.unitPrice)} / m²`:'Nije uneta'}</td><td>${item.known?quoteFormatMoney(item.amount):'—'}</td></tr>`)).join('');
+ const materialDetails=model.elements.flatMap(row=>row.materials.map(item=>`<tr><td>${esc(row.element.name||row.element.type)}</td><td>${esc(item.name)}</td><td>${item.area.toFixed(3)} m²</td><td>${item.wasteArea.toFixed(3)} m²</td><td>${item.chargeableArea.toFixed(3)} m²</td><td>${item.known?`${quoteFormatMoney(item.unitPrice)} / m²`:'Nije uneta'}</td><td>${item.known?quoteFormatMoney(item.amount):'—'}</td></tr>`)).join('');
+ const wasteDetails=model.materialWaste.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.sheetCount}</td><td>${item.trimMm} mm</td><td>${item.partArea.toFixed(3)} m²</td><td>${item.complete?`${item.purchasedArea.toFixed(3)} m²`:'Nepotpun plan'}</td><td>${item.complete?`${item.trimArea.toFixed(3)} m²`:'—'}</td><td>${item.complete?`${item.wasteArea.toFixed(3)} m²`:'—'}</td><td>${item.known?`${quoteFormatMoney(item.unitPrice)} / m²`:'Nije uneta'}</td><td>${item.wasteAmount===null?'—':quoteFormatMoney(item.wasteAmount)}</td></tr>`).join('');
+ const wasteSummary=model.materialWaste.length
+  ?`<details class="quote-details"><summary>Otpad krojenja po materijalu (uključen u cenu celih ploča)</summary><div class="quote-table-wrap"><table class="table"><thead><tr><th>Materijal</th><th>Ploče</th><th>Obrezivanje po ivici</th><th>Površina delova</th><th>Kupljeno</th><th>Obrezano</th><th>Otpad ukupno</th><th>Cena</th><th>Trošak otpada</th></tr></thead><tbody>${wasteDetails}</tbody></table></div><p class="quote-hint">Otpad obuhvata obrezane ivice, širinu reza i preostale komade. Cena otpada je uključena u obračun kupljenih celih ploča.</p></details>`
+  :'';
  const hardwareDetails=model.elements.flatMap(row=>row.hardware.map(item=>`<tr><td>${esc(row.element.name||row.element.type)}</td><td>${esc(item.name)}</td><td>${item.qty} ${esc(item.unit)}</td><td>${item.known?`${quoteFormatMoney(item.price)} / ${esc(item.unit)}`:'Nije uneta'}</td><td>${item.known?quoteFormatMoney(item.amount):'—'}</td></tr>`)).join('');
  return `<section class="quote-section"><h3>Poznati direktni troškovi po elementu</h3><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Poznati materijali</th><th>Poznati okovi</th><th>Poznat trošak</th></tr></thead><tbody>${rows||'<tr><td colspan="4">Projekat nema elemenata.</td></tr>'}</tbody><tfoot><tr><th>Poznato ukupno</th><th>${quoteFormatMoney(model.materialTotal)}</th><th>${quoteFormatMoney(model.hardwareTotal)}</th><th>${quoteFormatMoney(model.directTotal)}</th></tr></tfoot></table></div>
  <details class="quote-details"><summary>Detaljan obračun materijala i okova</summary>
- <h4>Materijali po krojnoj površini</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Materijal</th><th>Površina</th><th>Jedinična cena</th><th>Trošak</th></tr></thead><tbody>${materialDetails||'<tr><td colspan="5">Nema obračunatih delova.</td></tr>'}</tbody></table></div>
+ <h4>Materijali po površini delova i dodeljenom otpadu</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Materijal</th><th>Površina delova</th><th>Dodeljen otpad</th><th>Obračunska površina</th><th>Jedinična cena</th><th>Trošak</th></tr></thead><tbody>${materialDetails||'<tr><td colspan="7">Nema obračunatih delova.</td></tr>'}</tbody></table></div>
  <h4>Odabrani okovi</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Artikal</th><th>Količina</th><th>Jedinična cena</th><th>Trošak</th></tr></thead><tbody>${hardwareDetails||'<tr><td colspan="5">Nema okova.</td></tr>'}</tbody></table></div></details>
- <p class="quote-hint">Materijal se obračunava po površini delova; otpad i optimizacija krojenja nisu uključeni. Kant traka i potrošni materijal nisu obračunati.</p></section>`;
+ ${wasteSummary}<p class="quote-hint">Trošak materijala obuhvata cele ploče potrebne za optimizovano krojenje. Kant traka i potrošni materijal nisu obračunati.</p></section>`;
 }
 function quoteReadinessMarkup(model){
  if(model.sale.ready)return `<section class="quote-section quote-total"><h3>Prodajna cena (za ponudu)</h3><table class="table"><tbody>${model.sale.lines.map(line=>`<tr><td>${esc(line.name)}</td><td>${quoteFormatMoney(line.amount)}</td></tr>`).join('')}<tr><th>Iznos bez PDV-a</th><th>${quoteFormatMoney(model.sale.net)}</th></tr><tr><td>PDV (${model.sale.vatPercent}%)</td><td>${quoteFormatMoney(model.sale.vat)}</td></tr><tr class="quote-grand-total"><th>Ukupno za kupca</th><th>${quoteFormatMoney(model.sale.total)}</th></tr></tbody></table><p>PDF ponuda prikazuje prodajne cene; interni troškovi i marža se ne prikazuju.</p></section>`;
@@ -229,7 +272,7 @@ function printQuote(){
  .meta{display:flex;justify-content:space-between;gap:24px}.meta p{margin:4px 0}.table{width:100%;border-collapse:collapse;margin:15px 0}.table th,.table td{border:1px solid #cbd5df;padding:9px;text-align:left}.table th{background:#edf3f8}.table td:last-child,.table th:last-child{text-align:right}.total{font-weight:bold;font-size:15px;background:#eef7ee}.notes{margin-top:20px;white-space:pre-line}.fineprint{margin-top:22px;color:#526579;font-size:10px;line-height:1.5}@media print{body{margin:14mm}.table tr{break-inside:avoid}}
  </style></head><body><h1>PONUDA</h1><div class="meta"><div><p><strong>Projekat:</strong> ${esc(record.name)}</p><p><strong>Datum:</strong> ${new Date().toLocaleDateString('sr-RS')}</p></div><div><p><strong>Kupac:</strong> ${customer||'—'}</p><p>${customerDetails||''}</p></div></div>${validity}
  <table class="table"><thead><tr><th>Opis</th><th>Prodajna cena</th></tr></thead><tbody>${model.sale.lines.map(line=>`<tr><td>${esc(line.name)}</td><td>${quoteFormatMoney(line.amount)}</td></tr>`).join('')}<tr><th>Iznos bez PDV-a</th><th>${quoteFormatMoney(model.sale.net)}</th></tr><tr><td>PDV (${model.sale.vatPercent}%)</td><td>${quoteFormatMoney(model.sale.vat)}</td></tr><tr class="total"><th>Ukupno za uplatu</th><th>${quoteFormatMoney(model.sale.total)}</th></tr></tbody></table>${laborDisabled}${notes}
- <p class="fineprint">Materijal je obračunat po površini delova. Otpad i optimizacija krojenja, kant traka i potrošni materijal nisu uključeni u obračun.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
+ <p class="fineprint">Materijal je obračunat prema celim pločama potrebnim za optimizovano krojenje; kant traka i potrošni materijal nisu uključeni.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
  win.document.close();
 }
 function activateQuoteTab(){

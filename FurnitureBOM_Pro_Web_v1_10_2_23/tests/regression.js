@@ -6,6 +6,16 @@
   const results = [];
   let editorTestDraftKey = '';
 
+  async function deleteIsolatedBackupDatabase() {
+    if (!BACKUP_DB_NAME.startsWith('FurnitureBOMBackupDB-regression-')) return;
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(BACKUP_DB_NAME);
+      request.onsuccess = resolve;
+      request.onerror = () => reject(request.error || new Error('Brisanje testne IndexedDB baze nije uspelo.'));
+      request.onblocked = () => reject(new Error('Testna IndexedDB baza je zauzeta i nije mogla biti obrisana.'));
+    });
+  }
+
   function runFixture(name, element, checks) {
     const parts = partsFor(element);
     const assertions = checks.map(([label, check]) => {
@@ -16,6 +26,542 @@
       }
     });
     results.push({ name, assertions });
+  }
+
+  function runCuttingOptimizationFixtures() {
+    const assertions = [];
+    const check = (label, passed) => assertions.push({ label, passed: !!passed });
+    const board = { width: 2800, height: 2070 };
+    const packed = packCuttingSheets([
+      { name: 'Bočna stranica', width: 1400, height: 1000, qty: 1 },
+      { name: 'Polica', width: 1000, height: 1000, qty: 2 }
+    ], board, 3, false);
+    const placements = packed.sheets.flatMap(sheet => sheet.placements);
+    const inBounds = packed.sheets.every(sheet => sheet.placements.every(part =>
+      part.x >= 0 && part.y >= 0 && part.x + part.width <= sheet.width && part.y + part.height <= sheet.height));
+    const nonOverlapping = packed.sheets.every(sheet => sheet.placements.every((first, index) =>
+      sheet.placements.slice(index + 1).every(second =>
+        first.x + first.width <= second.x || second.x + second.width <= first.x ||
+        first.y + first.height <= second.y || second.y + second.height <= first.y)));
+    check('Guillotine raspored postavlja sve delove unutar ploče bez preklapanja',
+      packed.sheets.length === 1 && placements.length === 3 && inBounds && nonOverlapping);
+
+    const grainLocked = packCuttingSheets([{ name: 'Bočna', width: 2100, height: 800, qty: 1 }],
+      { width: 1000, height: 2200 }, 3, false);
+    const grainFree = packCuttingSheets([{ name: 'Bočna', width: 2100, height: 800, qty: 1 }],
+      { width: 1000, height: 2200 }, 3, true);
+    check('Smer godova blokira okretanje, a materijal bez smera dozvoljava rotaciju',
+      grainLocked.unplaced.length === 1 && grainFree.sheets[0]?.placements[0]?.rotated === true);
+
+    const verticalGrainGroup = renderCuttingGroup({
+      id: 'vertical-grain',
+      material: { name: 'Vertikalni godovi', thickness: 18, grainDirection: 'vertical' },
+      parts: [
+        { name: 'Vrata 1', elementName: 'Test', width: 373, height: 2370, qty: 2 },
+        { name: 'Leđa', elementName: 'Test', width: 1200, height: 2370, qty: 1 },
+        { name: 'Pregrada', elementName: 'Test', width: 2334, height: 600, qty: 2 }
+      ]
+    }, { kerfMm: 3, sheetByMaterial: {} });
+    const horizontalGrainGroup = renderCuttingGroup({
+      id: 'horizontal-grain',
+      material: { name: 'Horizontalni godovi', thickness: 18, grainDirection: 'horizontal' },
+      parts: [
+        { name: 'Vrata 1', elementName: 'Test', width: 2370, height: 373, qty: 1 },
+        { name: 'Vrata 2', elementName: 'Test', width: 373, height: 2370, qty: 1 }
+      ]
+    }, { kerfMm: 3, sheetByMaterial: {} });
+    check('Vertikalni godovi poravnavaju dužu osu sa stranom ploče od 2800 mm bez okretanja godova',
+      verticalGrainGroup.sheetCount === 2 && verticalGrainGroup.placedCount === 5 &&
+      verticalGrainGroup.unplacedCount === 0 && verticalGrainGroup.html.includes('2070 × 2800 mm') &&
+      verticalGrainGroup.html.includes('600 × 2334 mm, rotirano') &&
+      verticalGrainGroup.html.includes('duže ose delova poravnate su sa godovima'));
+    check('Horizontalni godovi zadržavaju orijentaciju ploče i poravnavaju dužu osu bez okretanja godova',
+      horizontalGrainGroup.sheetCount === 1 && horizontalGrainGroup.placedCount === 2 &&
+      horizontalGrainGroup.unplacedCount === 0 && horizontalGrainGroup.html.includes('2800 × 2070 mm') &&
+      horizontalGrainGroup.html.includes('2370 × 373 mm, rotirano'));
+
+    const noKerf = packCuttingSheets([{ name: 'Panel', width: 1000, height: 1000, qty: 2 }],
+      { width: 2000, height: 1000 }, 0, false);
+    const withKerf = packCuttingSheets([{ name: 'Panel', width: 1000, height: 1000, qty: 2 }],
+      { width: 2000, height: 1000 }, 3, false);
+    check('Širina reza se uračunava između susednih delova',
+      noKerf.sheets.length === 1 && withKerf.sheets.length === 2);
+
+    const trimmed = packCuttingSheets([
+      { name: 'Panel sa obrezivanjem', width: 2780, height: 2050, qty: 1 }
+    ], board, 3, false, 10);
+    const trimmedPlacement = trimmed.sheets[0]?.placements[0];
+    check('Obrezivanje čuva rub od 10 mm oko svih delova',
+      trimmedPlacement?.x === 10 && trimmedPlacement?.y === 10 &&
+      trimmedPlacement.x + trimmedPlacement.width <= 2790 &&
+      trimmedPlacement.y + trimmedPlacement.height <= 2060);
+
+    const fitsWithoutTrim = packCuttingSheets([{ name: 'Širok panel', width: 2790, height: 1000, qty: 1 }],
+      board, 3, true);
+    const tooWideAfterTrim = packCuttingSheets([{ name: 'Širok panel', width: 2790, height: 1000, qty: 1 }],
+      board, 3, true, 10);
+    check('Trim umanjuje korisnu površinu i prijavljuje deo koji više ne staje',
+      fitsWithoutTrim.unplaced.length === 0 && tooWideAfterTrim.unplaced.length === 1);
+    check('Nova podešavanja trimovanja podrazumevano su prazna odnosno 0 mm',
+      Object.keys(cuttingSettingsFor({}).trimByMaterial).length === 0);
+
+    const trimmedGroup = renderCuttingGroup({
+      id: 'trim-test',
+      material: { name: 'Trim test', thickness: 18, grainDirection: 'none' },
+      parts: [{ name: 'Panel', elementName: 'Test', width: 500, height: 400, qty: 1 }]
+    }, { kerfMm: 3, sheetByMaterial: {}, trimByMaterial: { 'trim-test': 10 } });
+    check('Dijagram označava obrezane ivice i izračunava njihovu površinu',
+      trimmedGroup.trimMm === 10 && trimmedGroup.trimArea > 0 &&
+      trimmedGroup.html.includes('Obrezivanje: 10 mm po ivici') &&
+      trimmedGroup.html.includes('x="10" y="10"'));
+
+    const saved = {
+      db,
+      projectId,
+      elementId,
+      selectedMaterialId,
+      primaryData: localStorage.getItem(KEY)
+    };
+    try {
+      db = {
+        projects: [{ id: 'cutting-regression', name: 'Optimizacija test' }],
+        elements: [{
+          id: 'cutting-element',
+          projectId: 'cutting-regression',
+          type: 'Komoda',
+          name: 'Test komoda',
+          width: 900,
+          height: 800,
+          depth: 450,
+          partitions: 0,
+          drawers: 2,
+          doors: 0,
+          corpusMaterialId: 'cut-corpus',
+          frontMaterialId: 'cut-front',
+          backMaterialId: 'cut-back'
+        }],
+        materials: [
+          { id: 'cut-corpus', name: 'Test korpus', thickness: 18, grainDirection: 'vertical' },
+          { id: 'cut-front', name: 'Test front', thickness: 18, grainDirection: 'none' },
+          { id: 'cut-back', name: 'Test leđa', thickness: 3, grainDirection: 'none' }
+        ],
+        hardware: []
+      };
+      projectId = 'cutting-regression';
+      elementId = null;
+      selectedMaterialId = null;
+      render();
+      const optimizer = document.getElementById('cutOptimizer');
+      const sheetSelect = optimizer?.querySelector('[data-cutting-sheet="cut-corpus"]');
+      const trimInput = optimizer?.querySelector('[data-cutting-trim="cut-corpus"]');
+      check('Krojna lista prikazuje podešavanja i dijagrame po materijalu',
+        !!optimizer && !!sheetSelect && optimizer.querySelectorAll('.cutting-sheet-svg').length > 0 &&
+        optimizer.textContent.includes('Optimizacija krojenja'));
+      check('Standardni format ploče je početno podešen na 2800 × 2070 mm',
+        sheetSelect?.value === '2800x2070');
+      check('Obrezivanje se podešava posebno po materijalu i počinje od 0 mm',
+        trimInput?.value === '0');
+
+      if (sheetSelect) {
+        sheetSelect.value = '2500x1250';
+        sheetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const kerfInput = document.querySelector('[data-cutting-kerf]');
+      if (kerfInput) {
+        kerfInput.value = '4';
+        kerfInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const savedTrimInput = document.querySelector('[data-cutting-trim="cut-corpus"]');
+      if (savedTrimInput) {
+        savedTrimInput.value = '10';
+        savedTrimInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const savedProject = JSON.parse(localStorage.getItem(KEY)).projects[0];
+      check('Format ploče i širina reza se čuvaju uz projekat',
+        savedProject.cuttingSettings.sheetByMaterial['cut-corpus'] === '2500x1250' &&
+        savedProject.cuttingSettings.kerfMm === 4);
+      check('Obrezivanje po materijalu se čuva uz podešavanja projekta',
+        savedProject.cuttingSettings.trimByMaterial['cut-corpus'] === 10);
+    } catch (error) {
+      check(`Test interfejsa se izvršio bez greške: ${error.message}`, false);
+    } finally {
+      db = saved.db;
+      projectId = saved.projectId;
+      elementId = saved.elementId;
+      selectedMaterialId = saved.selectedMaterialId;
+      if (saved.primaryData === null) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, saved.primaryData);
+      render();
+    }
+    results.push({ name: 'Optimizacija krojenja', assertions });
+  }
+
+  async function runCloudUiFixtures() {
+    const saved = {
+      db,
+      projectId,
+      archivedId,
+      elementId,
+      selectedMaterialId,
+      databaseLoadError,
+      textureImages: new Map(textureImages),
+      pendingBackupRestore,
+      primaryData: localStorage.getItem(KEY),
+      uxPrefs: localStorage.getItem(UX_PREFS_KEY),
+      fetch: window.fetch,
+      downloadBackup,
+      cloudUser,
+      cloudWorkspaces,
+      cloudComparison,
+      cloudBusy,
+      cloudConfirmResolver,
+      cloudRemoteBackupExportedFor,
+      cloudMeta: localStorage.getItem(CLOUD_META_KEY),
+      restorePreviousHidden: document.getElementById('restorePreviousBackup').hidden,
+      cloudStatus: {
+        text: document.getElementById('cloudStatus').textContent,
+        className: document.getElementById('cloudStatus').className
+      },
+      cloudWorkspaceSummary: document.getElementById('cloudWorkspaceSummary').textContent,
+      cloudSyncInfo: {
+        text: document.getElementById('cloudSyncInfo').textContent,
+        className: document.getElementById('cloudSyncInfo').className
+      },
+      backupStatus: {
+        text: document.getElementById('backupStatus').textContent,
+        className: document.getElementById('backupStatus').className
+      },
+      backupPreview: document.getElementById('backupPreview').innerHTML,
+      backupDialogError: document.getElementById('backupDialogError').textContent,
+      backupConfirmDisabled: document.getElementById('confirmBackupRestore').disabled,
+      restorePreviousDisabled: document.getElementById('restorePreviousBackup').disabled
+    };
+    const cloudResults = [];
+    const emptyData = { projects: [], elements: [], materials: [], hardware: [] };
+    const makeData = id => ({
+      projects: [{ id, name: id }],
+      elements: [],
+      materials: [{ id: `material-${id}`, name: 'Test materijal', thickness: 18 }],
+      hardware: []
+    });
+
+    function response(status, payload) {
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : '' },
+        json: async () => payload,
+        text: async () => JSON.stringify(payload)
+      };
+    }
+
+    function prepareCloudFixture(options) {
+      const fixture = {
+        authenticated: options.authenticated !== false,
+        localData: options.localData || makeData('local-project'),
+        remoteData: options.remoteData || emptyData,
+        revision: options.revision || 1,
+        conflictOnPut: !!options.conflictOnPut,
+        conflictRemoteData: options.conflictRemoteData || makeData('concurrent-project'),
+        calls: [],
+        putRequests: []
+      };
+      db = fixture.localData;
+      cloudUser = null;
+      cloudWorkspaces = [];
+      cloudComparison = null;
+      cloudBusy = false;
+      cloudConfirmResolver = null;
+      cloudRemoteBackupExportedFor = '';
+      localStorage.removeItem(CLOUD_META_KEY);
+
+      window.fetch = async (input, requestOptions = {}) => {
+        const path = new URL(String(input), window.location.href).pathname.replace(/^\/[A-Za-z]:/, '');
+        const method = (requestOptions.method || 'GET').toUpperCase();
+        const body = requestOptions.body ? JSON.parse(requestOptions.body) : null;
+        fixture.calls.push({ method, path, body });
+
+        if (method === 'GET' && path === '/api/config') {
+          return response(200, { microsoft_enabled: false });
+        }
+        if (method === 'GET' && path === '/api/auth/me') {
+          return fixture.authenticated
+            ? response(200, { display_name: 'Test korisnik', email: 'test@example.com' })
+            : response(401, { detail: 'Prijava je potrebna.' });
+        }
+        if (method === 'POST' && path === '/api/auth/register') {
+          return response(201, { message: 'Nalog je kreiran. Proverite e-poštu.' });
+        }
+        if (method === 'GET' && path === '/api/workspaces') {
+          return response(200, [{ id: 'test-workspace', name: 'Test radionica', role: 'owner' }]);
+        }
+        if (method === 'GET' && path === '/api/workspaces/test-workspace/members') {
+          return response(200, []);
+        }
+        if (path === '/api/workspaces/test-workspace/database' && method === 'GET') {
+          return response(200, { data: fixture.remoteData, revision: fixture.revision });
+        }
+        if (path === '/api/workspaces/test-workspace/database' && method === 'PUT') {
+          fixture.putRequests.push(body);
+          if (fixture.conflictOnPut) {
+            fixture.remoteData = fixture.conflictRemoteData;
+            fixture.revision += 1;
+            return response(409, { detail: 'Radni prostor je promenjen.' });
+          }
+          fixture.remoteData = body.data;
+          fixture.revision += 1;
+          return response(200, { revision: fixture.revision });
+        }
+        return response(404, { detail: `Nepoznat test API zahtev: ${method} ${path}` });
+      };
+      return fixture;
+    }
+
+    async function waitFor(predicate) {
+      for (let attempt = 0; attempt < 150; attempt += 1) {
+        if (predicate()) return;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      throw new Error(`Isteklo je vreme čekanja na cloud UI stanje (comparison=${cloudComparison?.state || 'none'}, busy=${cloudBusy}, status="${document.getElementById('cloudStatus').textContent}", info="${document.getElementById('cloudSyncInfo').textContent}").`);
+    }
+
+    async function openCloudFixture(fixture) {
+      const dialog = document.getElementById('cloudDialog');
+      if (dialog.open) dialog.close();
+      cloudComparison = null;
+      document.getElementById('cloudWorkspaceSummary').textContent = '';
+      document.getElementById('cloudSyncInfo').textContent = '';
+      document.getElementById('openCloudSync').click();
+      await waitFor(() => fixture.authenticated
+        ? cloudComparison?.workspace.id === 'test-workspace' &&
+          cloudComparison.snapshot.revision === fixture.revision
+        : fixture.calls.some(call => call.method === 'GET' && call.path === '/api/auth/me') &&
+          !document.getElementById('cloudAuthPanel').hidden &&
+          document.getElementById('cloudStatus').textContent.includes('Prijavite se.'));
+    }
+
+    async function runCase(name, options, exercise) {
+      const assertions = [];
+      const check = (label, passed) => assertions.push({ label, passed: !!passed });
+      let fixture;
+      try {
+        fixture = prepareCloudFixture(options);
+        await openCloudFixture(fixture);
+        await exercise(fixture, check);
+      } catch (error) {
+        const location = error.stack ? error.stack.split('\n').slice(1, 3).join(' ') : '';
+        check(`Scenario se izvršio bez greške: ${error.message} ${location}`, false);
+      } finally {
+        if (cloudConfirmResolver) finishCloudConfirmation(false);
+        const actionDialog = document.getElementById('cloudActionDialog');
+        if (actionDialog.open) actionDialog.close('cancel');
+        const backupDialog = document.getElementById('backupDialog');
+        if (backupDialog.open) backupDialog.close();
+        const cloudDialog = document.getElementById('cloudDialog');
+        if (cloudDialog.open) cloudDialog.close();
+        try {
+          await waitFor(() => !cloudBusy);
+        } catch {
+          cloudBusy = false;
+        }
+      }
+      cloudResults.push({ name, assertions });
+    }
+
+    try {
+      await runCase('Cloud UI — registracija bez slanja lokalnih podataka', {
+        authenticated: false,
+        localData: makeData('registration-local-project')
+      }, async (fixture, check) => {
+        const localBefore = JSON.stringify(db);
+        const form = document.getElementById('cloudRegisterForm');
+        form.closest('details').open = true;
+        form.elements.namedItem('display_name').value = 'Test korisnik';
+        form.elements.namedItem('email').value = 'test@example.com';
+        form.elements.namedItem('password').value = 'test-password-123';
+        form.elements.namedItem('workspace_name').value = 'Test radionica';
+        form.requestSubmit();
+        await waitFor(() => fixture.calls.some(call => call.method === 'POST' && call.path === '/api/auth/register'));
+        await waitFor(() => !cloudBusy);
+        const request = fixture.calls.find(call => call.method === 'POST' && call.path === '/api/auth/register');
+        check('Registracija šalje samo nalog i naziv radionice', Object.keys(request.body).sort().join(',') === 'display_name,email,password,workspace_name');
+        check('Registracija ne šalje lokalne projekte i ne poziva upload API', !Object.keys(request.body).some(key => ['projects', 'elements', 'materials', 'hardware', 'data'].includes(key)) &&
+          !fixture.calls.some(call => call.method === 'PUT' || call.path.endsWith('/database')));
+        check('Lokalni podaci ostaju nepromenjeni', JSON.stringify(db) === localBefore);
+      });
+
+      await runCase('Cloud UI — slanje lokalnih podataka zahteva potvrdu', {
+        localData: makeData('upload-local-project'),
+        remoteData: emptyData,
+        revision: 3
+      }, async (fixture, check) => {
+        const localBefore = JSON.stringify(db);
+        const upload = document.getElementById('cloudUploadLocal');
+        upload.click();
+        await waitFor(() => document.getElementById('cloudActionDialog').open);
+        check('Dijalog potvrde se prikazuje pre slanja', fixture.putRequests.length === 0);
+        document.getElementById('cancelCloudAction').click();
+        await waitFor(() => !document.getElementById('cloudActionDialog').open && !cloudBusy);
+        check('Otkazivanje ne šalje podatke', fixture.putRequests.length === 0);
+
+        upload.click();
+        await waitFor(() => document.getElementById('cloudActionDialog').open);
+        document.getElementById('confirmCloudAction').click();
+        await waitFor(() => fixture.putRequests.length === 1 && !cloudBusy);
+        check('Potvrda šalje tačnu lokalnu bazu uz očekivanu reviziju', fixture.putRequests[0].expected_revision === 3 &&
+          fixture.putRequests[0].data.projects[0].id === 'upload-local-project');
+        check('Slanje ne menja lokalne podatke', JSON.stringify(db) === localBefore);
+      });
+
+      await runCase('Cloud UI — backup i fraza pre zamene cloud podataka', {
+        localData: makeData('overwrite-local-project'),
+        remoteData: makeData('overwrite-cloud-project'),
+        revision: 7
+      }, async (fixture, check) => {
+        const downloads = [];
+        downloadBackup = (payload, name) => downloads.push({ payload, name });
+        const upload = document.getElementById('cloudUploadLocal');
+        const readsBeforeUpload = fixture.calls.filter(call => call.method === 'GET' && call.path.endsWith('/database')).length;
+        upload.click();
+        await waitFor(() => fixture.calls.filter(call => call.method === 'GET' && call.path.endsWith('/database')).length > readsBeforeUpload && !cloudBusy);
+        const noBackupBlocked = fixture.putRequests.length === 0 &&
+          !document.getElementById('cloudActionDialog').open &&
+          document.getElementById('cloudStatus').textContent.includes('Pre zamene cloud podataka prvo preuzmite');
+        check('Zamena je blokirana dok se ne preuzme cloud backup', noBackupBlocked);
+
+        document.getElementById('cloudExportRemote').click();
+        await waitFor(() => downloads.length === 1 && !cloudBusy);
+        check('Preuzet je backup baš iz cloud-a', downloads[0].name.startsWith('furniturebompro-cloud-') &&
+          downloads[0].payload.data.projects[0].id === 'overwrite-cloud-project');
+
+        upload.click();
+        await waitFor(() => document.getElementById('cloudActionDialog').open);
+        const phrase = document.querySelector('#cloudPhraseWrap input');
+        const confirm = document.getElementById('confirmCloudAction');
+        check('Potvrda PREPIŠI je obavezna i početno onemogućena', !!phrase && confirm.disabled);
+        phrase.value = 'pogrešno';
+        phrase.dispatchEvent(new Event('input', { bubbles: true }));
+        check('Pogrešna fraza ne omogućava zamenu', confirm.disabled);
+        document.getElementById('cancelCloudAction').click();
+        await waitFor(() => !document.getElementById('cloudActionDialog').open && !cloudBusy);
+        check('Otkazivanje posle backupa i dalje ne šalje podatke', fixture.putRequests.length === 0);
+
+        upload.click();
+        await waitFor(() => document.getElementById('cloudActionDialog').open);
+        const confirmedPhrase = document.querySelector('#cloudPhraseWrap input');
+        confirmedPhrase.value = 'prepiši';
+        confirmedPhrase.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('confirmCloudAction').click();
+        await waitFor(() => fixture.putRequests.length === 1 && !cloudBusy);
+        check('Ispravna fraza šalje lokalni snimak za aktuelnu reviziju', fixture.putRequests[0].expected_revision === 7 &&
+          fixture.putRequests[0].data.projects[0].id === 'overwrite-local-project');
+      });
+
+      await runCase('Cloud UI — uvoz uz potvrdu i vraćanje prethodne lokalne baze', {
+        localData: makeData('rollback-local-project'),
+        remoteData: makeData('rollback-cloud-project'),
+        revision: 4
+      }, async (fixture, check) => {
+        check('Test koristi izolovanu IndexedDB bazu',
+          BACKUP_DB_NAME.startsWith('FurnitureBOMBackupDB-regression-'));
+        const restore = document.getElementById('cloudRestoreRemote');
+        check('Konflikt prikazuje dostupnu akciju za uvoz',
+          cloudComparison?.state === 'conflict' && !restore.hidden && !restore.disabled && document.getElementById('cloudDialog').open && !databaseLoadError);
+        restore.click();
+        await waitFor(() => document.getElementById('cloudActionDialog').open);
+        const phrase = document.querySelector('#cloudPhraseWrap input');
+        const confirm = document.getElementById('confirmCloudAction');
+        check('Uvoz postojeće lokalne baze zahteva frazu ZAMENI', !!phrase && confirm.disabled);
+        phrase.value = 'ZAMENI';
+        phrase.dispatchEvent(new Event('input', { bubbles: true }));
+        confirm.click();
+        await waitFor(() => !cloudBusy && !document.getElementById('cloudActionDialog').open);
+        check('Cloud snimak je stvarno primenjen', db.projects[0]?.id === 'rollback-cloud-project' &&
+          JSON.parse(localStorage.getItem(KEY)).projects[0]?.id === 'rollback-cloud-project' &&
+          !document.getElementById('restorePreviousBackup').hidden);
+        const previousSnapshot = await readRestoreSnapshot();
+        check('Prethodna lokalna baza je sačuvana u IndexedDB',
+          previousSnapshot?.payload?.data?.projects?.[0]?.id === 'rollback-local-project' &&
+          Number.isFinite(Date.parse(previousSnapshot.savedAt)));
+
+        document.getElementById('closeCloudDialog').click();
+        document.getElementById('restorePreviousBackup').click();
+        await waitFor(() => document.getElementById('backupDialog').open);
+        document.getElementById('confirmBackupRestore').click();
+        await waitFor(() => !document.getElementById('backupDialog').open &&
+          db.projects[0]?.id === 'rollback-local-project');
+        const restoredSnapshot = await readRestoreSnapshot();
+        check('Prethodna baza je stvarno vraćena iz IndexedDB',
+          JSON.parse(localStorage.getItem(KEY)).projects[0]?.id === 'rollback-local-project' &&
+          restoredSnapshot?.payload?.data?.projects?.[0]?.id === 'rollback-cloud-project');
+      });
+
+      await runCase('Cloud UI — konflikt revizije ne prepisuje niti ponavlja slanje', {
+        localData: makeData('conflict-local-project'),
+        remoteData: emptyData,
+        revision: 5,
+        conflictOnPut: true,
+        conflictRemoteData: makeData('conflict-concurrent-project')
+      }, async (fixture, check) => {
+        const localBefore = JSON.stringify(db);
+        const upload = document.getElementById('cloudUploadLocal');
+        check('Lokalne izmene prikazuju akciju za slanje',
+          cloudComparison?.state === 'local-only' && !upload.hidden && !upload.disabled && document.getElementById('cloudDialog').open && !databaseLoadError);
+        upload.click();
+        await waitFor(() => document.getElementById('cloudActionDialog').open);
+        document.getElementById('confirmCloudAction').click();
+        await waitFor(() => fixture.putRequests.length === 1 && !cloudBusy &&
+          document.getElementById('cloudSyncInfo').textContent.includes('Nema automatskog spajanja'));
+        check('Konflikt osvežava stanje umesto automatskog ponovnog slanja', fixture.putRequests.length === 1 &&
+          fixture.putRequests[0].expected_revision === 5);
+        check('Konkurentni cloud podaci ne zamenjuju lokalnu bazu', JSON.stringify(db) === localBefore &&
+          fixture.remoteData.projects[0].id === 'conflict-concurrent-project');
+      });
+    } finally {
+      if (cloudConfirmResolver) finishCloudConfirmation(false);
+      for (const id of ['cloudActionDialog', 'backupDialog', 'cloudDialog']) {
+        const dialog = document.getElementById(id);
+        if (dialog.open) dialog.close();
+      }
+      window.fetch = saved.fetch;
+      downloadBackup = saved.downloadBackup;
+      db = saved.db;
+      projectId = saved.projectId;
+      archivedId = saved.archivedId;
+      elementId = saved.elementId;
+      selectedMaterialId = saved.selectedMaterialId;
+      databaseLoadError = saved.databaseLoadError;
+      textureImages.clear();
+      saved.textureImages.forEach((image, materialId) => textureImages.set(materialId, image));
+      pendingBackupRestore = saved.pendingBackupRestore;
+      cloudUser = saved.cloudUser;
+      cloudWorkspaces = saved.cloudWorkspaces;
+      cloudComparison = saved.cloudComparison;
+      cloudBusy = saved.cloudBusy;
+      cloudConfirmResolver = saved.cloudConfirmResolver;
+      cloudRemoteBackupExportedFor = saved.cloudRemoteBackupExportedFor;
+      document.getElementById('restorePreviousBackup').hidden = saved.restorePreviousHidden;
+      document.getElementById('cloudStatus').textContent = saved.cloudStatus.text;
+      document.getElementById('cloudStatus').className = saved.cloudStatus.className;
+      document.getElementById('cloudWorkspaceSummary').textContent = saved.cloudWorkspaceSummary;
+      document.getElementById('cloudSyncInfo').textContent = saved.cloudSyncInfo.text;
+      document.getElementById('cloudSyncInfo').className = saved.cloudSyncInfo.className;
+      document.getElementById('backupStatus').textContent = saved.backupStatus.text;
+      document.getElementById('backupStatus').className = saved.backupStatus.className;
+      document.getElementById('backupPreview').innerHTML = saved.backupPreview;
+      document.getElementById('backupDialogError').textContent = saved.backupDialogError;
+      document.getElementById('confirmBackupRestore').disabled = saved.backupConfirmDisabled;
+      document.getElementById('restorePreviousBackup').disabled = saved.restorePreviousDisabled;
+      if (saved.primaryData === null) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, saved.primaryData);
+      if (saved.uxPrefs === null) localStorage.removeItem(UX_PREFS_KEY);
+      else localStorage.setItem(UX_PREFS_KEY, saved.uxPrefs);
+      if (saved.cloudMeta === null) localStorage.removeItem(CLOUD_META_KEY);
+      else localStorage.setItem(CLOUD_META_KEY, saved.cloudMeta);
+      render();
+    }
+
+    results.push(...cloudResults);
   }
 
   try {
@@ -298,6 +844,23 @@
       fieldConfigs: [{ shelves: 0, rod: true, rodHardwareId: 'quote-rod', frontMode: 'open_only' }]
     };
     db.elements.push(quoteWardrobe);
+    db.projects[0].cuttingSettings = {
+      trimByMaterial: { 'quote-corpus': 10, 'quote-back': 10 }
+    };
+    const quoteBoardModel = quoteBuildModel(db.projects[0]);
+    const quoteWholeBoardCost = quoteBoardModel.materialWaste.reduce((sum, item) =>
+      sum + quoteMoney(item.purchasedArea * item.unitPrice), 0);
+    const quoteWasteAmountsValid = quoteBoardModel.materialWaste.every(item =>
+      item.complete && item.wasteAmount === quoteMoney(item.wasteArea * item.unitPrice));
+    const quoteCostingHtml = quoteCostingMarkup(quoteBoardModel);
+    const incompleteCuttingProject = {
+      ...db.projects[0],
+      cuttingSettings: {
+        ...db.projects[0].cuttingSettings,
+        trimByMaterial: { ...db.projects[0].cuttingSettings.trimByMaterial, 'quote-corpus': 610 }
+      }
+    };
+    const incompleteCuttingQuote = quoteBuildModel(incompleteCuttingProject);
     const quoteWardrobeCosts = quoteElementCosts(quoteWardrobe);
     const pricedRod = quoteWardrobeCosts.hardware.find(item => item.id === 'quote-rod');
     const quotePricedSupportCosts = quoteElementCosts(quoteWardrobe, { rodSupportPrice: 0.5 });
@@ -330,6 +893,9 @@
     results.push({
       name: 'Troškovnik i ponuda',
       assertions: [
+        { label: 'Otpad i obrezivanje su prikazani po materijalu u troškovniku', passed: quoteBoardModel.materialWaste.length === 2 && quoteBoardModel.materialWaste.some(item => item.trimMm === 10 && item.trimArea > 0) && quoteCostingHtml.includes('Otpad krojenja po materijalu') },
+        { label: 'Cena materijala obuhvata cele kupljene ploče, uključujući otpad', passed: quoteWasteAmountsValid && quoteBoardModel.materialTotal === quoteWholeBoardCost },
+        { label: 'Nepotpun raspored blokira konačnu ponudu', passed: !incompleteCuttingQuote.sale.ready && incompleteCuttingQuote.sale.missing.some(item => item.includes('Krojni plan') && item.includes('nije potpun')) },
         { label: 'Površina krojnog dela uzima u obzir širinu, visinu i količinu', passed: quotePartArea({ width: 500, height: 400, qty: 3 }) === 0.6 },
         { label: 'Cena okova po milimetru koristi količinu i cenu iz biblioteke', passed: pricedRod?.qty === 554 && pricedRod.amount === 11.08 },
         { label: 'Nepoznati nosači i cene se označavaju, a ne tretiraju kao nulti trošak', passed: quoteWardrobeCosts.missing.some(item => item.includes('Nosač šipke')) && quoteWardrobeCosts.materialTotal > 0 },
@@ -608,14 +1174,22 @@
       passed: savedDraft.values.name === 'Sačuvani nacrt' && restoredDraftName === 'Sačuvani nacrt' && localStorage.getItem(editorTestDraftKey) === null
     });
     results.push({ name: 'Editor elemenata', assertions: editorChecks });
+    runCuttingOptimizationFixtures();
+    await runCloudUiFixtures();
   } catch (error) {
     results.push({ name: 'Pokretanje fixture-a', assertions: [{ label: error.message, passed: false }] });
   } finally {
     const editorDialog = document.getElementById('dialog');
     if (editorDialog.open) editorDialog.close();
     if (editorTestDraftKey) localStorage.removeItem(editorTestDraftKey);
+    try {
+      await deleteIsolatedBackupDatabase();
+    } catch (error) {
+      results.push({ name: 'IndexedDB test cleanup', assertions: [{ label: error.message, passed: false }] });
+    }
     db = originalDb;
     projectId = originalProjectId;
+    render();
     addElementButton.disabled = originalAddElementDisabled;
   }
 
