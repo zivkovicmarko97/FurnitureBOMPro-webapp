@@ -69,7 +69,7 @@
       corpusMaterialId: form.elements.corpusMaterialId.value,
       doorType: form.elements.doorType.value
     };
-    editorSeed = { ...seed, ...values, fieldConfigs: editorMemory };
+    editorSeed = { ...seed, ...values, depthIncludesOverlay: editorSeed.depthIncludesOverlay, fieldConfigs: editorMemory };
     const result = originalRenderFieldConfigurator(editorSeed);
     lastWidthMode = values.fieldWidthMode;
     skipWidthsForNextRender = false;
@@ -95,6 +95,12 @@
   function elementEditorMarkup(seed) {
     const template = document.createElement('template');
     template.innerHTML = elementForm(seed);
+    const typeSelect = template.content.querySelector('[name="type"]');
+    typeSelect.insertAdjacentHTML('beforeend', `<option value="Radni sto" ${seed.type === 'Radni sto' ? 'selected' : ''}>Radni sto</option>`);
+    typeSelect.insertAdjacentHTML('beforeend', `<option value="Noćni ormarić" ${seed.type === 'Noćni ormarić' ? 'selected' : ''}>Noćni ormarić</option>`);
+    typeSelect.insertAdjacentHTML('beforeend', `<option value="TV komoda" ${seed.type === 'TV komoda' ? 'selected' : ''}>TV komoda</option>`);
+    typeSelect.insertAdjacentHTML('beforeend', `<option value="Cipelarnik" ${seed.type === 'Cipelarnik' ? 'selected' : ''}>Cipelarnik</option>`);
+    typeSelect.insertAdjacentHTML('beforeend', `<option value="Biblioteka / poličar" ${seed.type === 'Biblioteka / poličar' ? 'selected' : ''}>Biblioteka / poličar</option>`);
     const basics = ['type', 'name'].map(name => fieldContainer(template, name)).join('');
     const dimensions = ['width', 'height', 'depth'].map(name => fieldContainer(template, name)).join('') +
       '<div class="element-editor-field" data-editor-field="lowerKitchenDimensions"><div class="kitchen-config-note"><strong>Konstrukcija donje kuhinje</strong><span data-editor-field="lowerKitchenDimensionsText"></span></div></div>' +
@@ -118,6 +124,11 @@
       sectionMarkup('identity', 'Osnovno', basics, true),
       sectionMarkup('dimensions', 'Dimenzije', dimensions, true),
       sectionMarkup('layout', 'Unutrašnja organizacija', layout + configWrapper.outerHTML, true),
+      sectionMarkup('desk', 'Raspored radnog stola', deskEditorMarkup(seed), true),
+      sectionMarkup('bedside', 'Raspored noćnog ormarića', bedsideEditorMarkup(seed), true),
+      sectionMarkup('tv', 'Raspored TV komode', tvEditorMarkup(seed), true),
+      sectionMarkup('shoe', 'Raspored cipelarnika', shoeEditorMarkup(seed), true),
+      sectionMarkup('bookcase', 'Raspored biblioteke / poličara', bookcaseEditorMarkup(seed), true),
       doorTypeSection,
       sectionMarkup('mounting', 'Kote montaže i bušenja', technicalMountingPointsMarkup(seed.mountingPoints), false),
       sectionMarkup('materials', 'Materijali', materials, true),
@@ -246,7 +257,7 @@
     const type = value('type');
     const name = value('name').trim();
     if (!name) add('name', 'Unesite naziv elementa.');
-    if (!['Garderober', 'Komoda', 'Donji kuhinjski', 'Gornji kuhinjski'].includes(type)) add('type', 'Izaberite tip elementa.');
+    if (!['Garderober', 'Komoda', 'Donji kuhinjski', 'Gornji kuhinjski', 'Radni sto', 'Noćni ormarić', 'TV komoda', 'Cipelarnik', 'Biblioteka / poličar'].includes(type)) add('type', 'Izaberite tip elementa.');
     ['width', 'height', 'depth'].forEach(field => {
       if (!Number.isFinite(number(field)) || number(field) <= 0) add(field, 'Dimenzija mora biti pozitivan broj.');
     });
@@ -274,6 +285,31 @@
     });
     if (!integer('partitions', 0, 20)) add('partitions', 'Broj vertikalnih pregrada mora biti ceo broj od 0 do 20.');
     if (!integer('shelves', 0, 100)) add('shelves', 'Podrazumevani broj polica mora biti ceo broj od 0 do 100.');
+    if (type === 'Radni sto') {
+      const desk = normalized(formValues, editorSeed);
+      if (desk) errors.push(...deskValidation(desk));
+      return errors;
+    }
+    if (type === 'Noćni ormarić') {
+      const bedside = normalized(formValues, editorSeed);
+      if (bedside) errors.push(...bedsideValidation(bedside));
+      return errors;
+    }
+    if (type === 'TV komoda') {
+      const tv = normalized(formValues, editorSeed);
+      if (tv) errors.push(...tvValidation(tv));
+      return errors;
+    }
+    if (type === 'Cipelarnik') {
+      const shoe = normalized(formValues, editorSeed);
+      if (shoe) errors.push(...shoeValidation(shoe));
+      return errors;
+    }
+    if (type === 'Biblioteka / poličar') {
+      const bookcase = normalized(formValues, editorSeed);
+      if (bookcase) errors.push(...bookcaseValidation(bookcase));
+      return errors;
+    }
     if (!supportsUnifiedFields(type)) return errors;
 
     const corpusId = value('corpusMaterialId');
@@ -302,6 +338,9 @@
     if (insideWidth <= 0) add('width', 'Unutrašnja širina mora biti veća od nule.');
     if (value('fieldWidthMode') === 'manual' && Math.abs(fieldWidthSum - insideWidth) > 1) {
       add('field_0_width', `Zbir širina polja mora biti ${insideWidth.toFixed(1)} mm (trenutno ${fieldWidthSum.toFixed(1)} mm).`);
+    } else {
+      const totalDepthElement = normalized(formValues, editorSeed);
+      if (totalDepthElement) errors.push(...totalDepthValidation(totalDepthElement));
     }
     return errors;
   }
@@ -317,6 +356,11 @@
     if (!dialog.classList.contains('element-editor-open')) return;
     const type = form.elements.type.value;
     const supported = supportsUnifiedFields(type);
+    const isDesk = type === 'Radni sto';
+    const isBedside = type === 'Noćni ormarić';
+    const isTv = type === 'TV komoda';
+    const isShoe = type === 'Cipelarnik';
+    const isBookcase = type === 'Biblioteka / poličar';
     const config = form.querySelector('[data-editor-field="fieldConfigContainer"]');
     const legacy = form.querySelector('[data-section="legacy"]');
     const typeLabels = {
@@ -367,13 +411,18 @@
     const upperKitchenDimensionsText = form.querySelector('[data-editor-field="upperKitchenDimensionsText"]');
     const upperKitchen = type === 'Gornji kuhinjski';
     if (dimensionsTitle) dimensionsTitle.textContent = labels.dimensions;
+    if (isDesk && dimensionsTitle) dimensionsTitle.textContent = 'Dimenzije radnog stola';
+    if (isBedside && dimensionsTitle) dimensionsTitle.textContent = 'Dimenzije noćnog ormarića';
+    if (isTv && dimensionsTitle) dimensionsTitle.textContent = 'Dimenzije TV komode';
+    if (isShoe && dimensionsTitle) dimensionsTitle.textContent = 'Dimenzije cipelarnika';
+    if (isBookcase && dimensionsTitle) dimensionsTitle.textContent = 'Dimenzije biblioteke / poličara';
     if (layoutTitle) layoutTitle.textContent = labels.layout;
     if (frontsTitle) frontsTitle.textContent = labels.fronts;
     if (frontsSection) frontsSection.hidden = type !== 'Garderober';
     if (doorTypeLabel) doorTypeLabel.textContent = 'Konstrukcija vrata';
     if (widthLabel) widthLabel.textContent = lowerKitchen ? 'Širina korpusa i radne ploče (mm)' : 'Širina (mm)';
     if (heightLabel) heightLabel.textContent = lowerKitchen ? 'Ukupna visina sa stopicama i pločom (mm)' : 'Visina (mm)';
-    if (depthLabel) depthLabel.textContent = lowerKitchen ? 'Dubina korpusa (mm)' : 'Dubina (mm)';
+    if (depthLabel) depthLabel.textContent = lowerKitchen && !editorSeed.depthIncludesOverlay ? 'Dubina korpusa (mm)' : editorSeed.depthIncludesOverlay || isTv || isShoe || isBookcase ? 'Ukupna dubina (mm)' : 'Dubina (mm)';
     if (partitionsLabel) partitionsLabel.textContent = lowerKitchen ? 'Vertikalne pregrade (utiču na stopice)' : 'Vertikalne pregrade';
     if (lowerKitchenDimensions) lowerKitchenDimensions.hidden = !lowerKitchen;
     if (lowerKitchenDimensionsText && lowerKitchen) {
@@ -382,7 +431,10 @@
       const partitions = +form.elements.partitions.value || 0;
       const carcassHeight = lowerKitchenCarcassHeight({ height });
       const feetCount = lowerKitchenFeetCount({ partitions });
-      lowerKitchenDimensionsText.textContent = `Završna visina ${height} mm = 100 mm stopice + ${carcassHeight} mm korpus + 37 mm radna ploča. Radna ploča: ${depth} mm korpusa + 40 mm = ${depth + 40} mm. Stopice: 4 + 2 × ${partitions} pregrada = ${feetCount} kom.`;
+      const depthNote = editorSeed.depthIncludesOverlay
+        ? 'Uneta dubina uključuje preklopni front; radna ploča je 40 mm dublja od korpusa.'
+        : `Radna ploča: ${depth} mm korpusa + 40 mm = ${depth + 40} mm.`;
+      lowerKitchenDimensionsText.textContent = `Završna visina ${height} mm = 100 mm stopice + ${carcassHeight} mm korpus + 37 mm radna ploča. ${depthNote} Stopice: 4 + 2 × ${partitions} pregrada = ${feetCount} kom.`;
     }
     if (upperKitchenDimensions) upperKitchenDimensions.hidden = !upperKitchen;
     if (upperKitchenDimensionsText && upperKitchen) {
@@ -394,7 +446,77 @@
     const defaultShelvesLabel = form.querySelector('[data-editor-field="shelves"] label');
     if (defaultShelvesLabel) defaultShelvesLabel.textContent = type === 'Komoda' ? 'Podrazumevane police po polju' : 'Podrazumevane police';
     if (config) config.hidden = !supported;
-    if (legacy) legacy.hidden = supported;
+    if (legacy) legacy.hidden = supported || isDesk || isBedside || isTv || isShoe || isBookcase;
+    const layoutSection = form.querySelector('[data-section="layout"]');
+    const deskSection = form.querySelector('[data-section="desk"]');
+    const bedsideSection = form.querySelector('[data-section="bedside"]');
+    const tvSection = form.querySelector('[data-section="tv"]');
+    const shoeSection = form.querySelector('[data-section="shoe"]');
+    const bookcaseSection = form.querySelector('[data-section="bookcase"]');
+    if (layoutSection) layoutSection.hidden = isDesk || isBedside || isTv || isShoe || isBookcase;
+    if (deskSection) deskSection.hidden = !isDesk;
+    if (bedsideSection) bedsideSection.hidden = !isBedside;
+    if (tvSection) tvSection.hidden = !isTv;
+    if (shoeSection) shoeSection.hidden = !isShoe;
+    if (bookcaseSection) bookcaseSection.hidden = !isBookcase;
+    const tvSupport = form.elements.namedItem('tvSupport')?.value;
+    tvSection?.querySelectorAll('[data-tv-support]').forEach(field => { field.hidden = !field.dataset.tvSupport.split(' ').includes(tvSupport); });
+    const tvCount = Number(form.elements.namedItem('tvFieldCount')?.value);
+    tvSection?.querySelectorAll('[data-tv-field]').forEach(field => { field.hidden = Number(field.dataset.tvField) >= tvCount; });
+    const tvManual = form.elements.namedItem('tvWidthMode')?.value === 'manual';
+    tvSection?.querySelectorAll('[data-tv-width]').forEach(field => { field.hidden = !tvManual; });
+    const shoeCount = Number(form.elements.namedItem('shoeFieldCount')?.value);
+    shoeSection?.querySelectorAll('[data-shoe-field]').forEach(field => {
+      const index = Number(field.dataset.shoeField);
+      field.hidden = index >= shoeCount;
+      const mode = form.elements.namedItem(`shoeField${index}Mode`)?.value;
+      field.querySelector('[data-shoe-door]').hidden = !['shelves', 'angled'].includes(mode);
+    });
+    const shoeManual = form.elements.namedItem('shoeWidthMode')?.value === 'manual';
+    shoeSection?.querySelectorAll('[data-shoe-width]').forEach(field => { field.hidden = !shoeManual; });
+    const shoeSummary = shoeSection?.querySelector('[data-shoe-summary]');
+    if (shoeSummary && isShoe) {
+      const shoeSettings = shoeSettingsFromValues(Object.fromEntries(new FormData(form)), editorSeed);
+      shoeSummary.textContent = `Raspored frontova: ${shoeFrontSummary(shoeSettings.fields.slice(0, shoeCount || 0).map(field => ({ ...field, door: ['shelves', 'angled'].includes(field.mode) && field.door })))}.`;
+    }
+    const bookcaseCount = Number(form.elements.namedItem('bookcaseFieldCount')?.value);
+    const bookcaseSettings = bookcaseSettingsFromValues(Object.fromEntries(new FormData(form)), editorSeed);
+    let hasThickShelves = false, hasAdjustableShelves = false, hasDoors = false, hasDrawers = false;
+    bookcaseSection?.querySelectorAll('[data-bookcase-field]').forEach(card => {
+      const index = Number(card.dataset.bookcaseField), field = bookcaseSettings.fields[index];
+      card.hidden = index >= bookcaseCount;
+      const mode = field?.mode || 'open';
+      card.querySelector('[data-bookcase-shelf-type]').hidden = mode === 'drawers';
+      if (index >= bookcaseCount) return;
+      hasThickShelves = hasThickShelves || (mode !== 'drawers' && field.shelfType === 'thick');
+      hasAdjustableShelves = hasAdjustableShelves || (mode !== 'drawers' && field.shelfType === 'adjustable' && field.count > 0);
+      hasDoors = hasDoors || mode === 'doors';
+      hasDrawers = hasDrawers || mode === 'drawers';
+    });
+    const bookcaseManual = form.elements.namedItem('bookcaseWidthMode')?.value === 'manual';
+    const bookcaseThickness = +(material(form.elements.corpusMaterialId.value)?.thickness || 18);
+    const bookcaseInnerWidth = (+form.elements.width.value || 0) - (bookcaseCount + 1) * bookcaseThickness;
+    bookcaseSection?.querySelectorAll('[data-bookcase-width]').forEach(wrapper => {
+      wrapper.hidden = !bookcaseManual;
+      const input = wrapper.querySelector('input');
+      if (!input) return;
+      input.readOnly = !bookcaseManual;
+      if (!bookcaseManual && bookcaseCount > 0) input.value = (bookcaseInnerWidth / bookcaseCount).toFixed(1);
+    });
+    const shelfMaterial = bookcaseSection?.querySelector('[data-bookcase-shelf-material]');
+    if (shelfMaterial) shelfMaterial.hidden = !hasThickShelves;
+    for (const [name, visible] of [
+      ['bookcaseSliderHardwareId', hasDrawers],
+      ['bookcaseSlideLength', hasDrawers],
+      ['bookcaseSlideClearance', hasDrawers],
+      ['bookcaseHingeHardwareId', hasDoors],
+      ['bookcaseHandleHardwareId', hasDoors || hasDrawers],
+      ['bookcaseShelfSupportHardwareId', hasAdjustableShelves]
+    ]) setCardControlVisibility(form.elements.namedItem(name)?.parentElement, visible);
+    const bedsideMode = form.elements.namedItem('bedsideMode')?.value;
+    bedsideSection?.querySelectorAll('[data-bedside-mode]').forEach(field => {
+      field.hidden = !field.dataset.bedsideMode.split(' ').includes(bedsideMode);
+    });
     const configHeading = config?.querySelector('.field-config h3');
     if (configHeading) configHeading.textContent = labels.config;
     const configNote = config?.querySelector('.unified-note');
@@ -489,6 +611,7 @@
   }
 
   function openElementEditor(title, seed, existing) {
+    if (!existing) seed = { ...seed, depthIncludesOverlay: true };
     const key = editorDraftKeyFor(projectId, existing?.id);
     const loaded = loadDraft(key);
     let recoveredDraft = null;
@@ -520,7 +643,7 @@
       }
       const saved = existing
         ? normalized(data, existing)
-        : normalized(data, { id: uid(), projectId });
+        : normalized(data, { id: uid(), projectId, depthIncludesOverlay: true });
       if (!saved) {
         submitAttempted = true;
         showEditorErrors([{ field: 'field_0_width', message: 'Proverite zbir ručnih širina polja.' }]);

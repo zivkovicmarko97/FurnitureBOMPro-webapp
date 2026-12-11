@@ -584,6 +584,326 @@
       fieldWidthMode: 'equal'
     };
 
+    const deskBase = {
+      ...base, id: 'desk-regression', name: 'Sto', type: 'Radni sto',
+      width: 1400, height: 760, depth: 600, desk: deskSettingsFromValues({})
+    };
+    const deskComplex = {
+      ...deskBase, desk: { ...deskBase.desk, wideDrawer: true, leftMode: 'drawers',
+        leftCount: 2, rightMode: 'shelves', rightCount: 3 }
+    };
+    const model = deskModel(deskComplex);
+    const overlap = (a, b) => ['x', 'y', 'z'].every((axis, i) => {
+      const size = ['width', 'height', 'depth'][i];
+      return a[axis] < b[axis] + b[size] - 0.0001 && b[axis] < a[axis] + a[size] - 0.0001;
+    });
+    const noOverlap = model.parts.every((a, i) => model.parts.slice(i + 1).every(b => !overlap(a, b)));
+    const hardwareLines = quoteHardwareLinesForElement(deskComplex);
+    db.hardware.push(
+      { id: 'desk-slider', category: 'slider', name: 'Klizač', unit: 'par', price: 8, priceSet: true, length: 450, sideClearance: 12.7 },
+      { id: 'desk-handle', category: 'handle', name: 'Ručka', unit: 'kom', price: 2, priceSet: true },
+      { id: 'desk-support', category: 'shelf_support', name: 'Nosač', unit: 'kom', price: 0.5, priceSet: true }
+    );
+    const pricedDesk = { ...deskComplex, desk: { ...deskComplex.desk, sliderHardwareId: 'desk-slider',
+      handleHardwareId: 'desk-handle', shelfSupportHardwareId: 'desk-support' } };
+    const pricedDeskCosts = quoteElementCosts(pricedDesk, {});
+    const deskBackup = normalizeBackupPayload({ projects: [], elements: [pricedDesk], materials: db.materials, hardware: db.hardware });
+    results.push({ name: 'Radni sto', assertions: [
+      { label: 'Osnovni sto ima ploču preko dve stranice i zadnji veznik, bez donje ploče',
+        passed: deskValidation(deskBase).length === 0 && partsFor(deskBase).length === 4 &&
+          partsFor(deskBase).some(p => p.name === 'Radna ploča' && p.width === 1400 && p.height === 600) &&
+          partsFor(deskBase).some(p => p.name === 'Leva stranica stola' && p.width === 742) },
+      { label: 'Široka fioka i nezavisni bočni blokovi daju odgovarajuće delove i količine',
+        passed: deskValidation(deskComplex).length === 0 && model.parts.length === 30 &&
+          model.parts.some(p => p.name === 'Ploča ispod široke fioke' && p.width === 1364) &&
+          model.parts.filter(p => p.name.includes('polica')).length === 3 &&
+          model.parts.filter(p => p.front).length === 3 },
+      { label: 'Delovi kombinovanog stola se geometrijski ne preklapaju',
+        passed: noOverlap },
+      { label: 'Kutije fioka naležu na frontove i ostaju ispred zadnjeg veznika',
+        passed: model.parts.filter(p => p.name.endsWith(' — leva stranica kutije')).every(p =>
+          p.z >= 18 && p.z + p.depth === 582) },
+      { label: '3D model i krojna lista koriste iste delove, uz opciono prikazivanje frontova',
+        passed: cabinet3DModelData(deskComplex, true).parts.length === partsFor(deskComplex).length &&
+          cabinet3DModelData(deskComplex, false).parts.length === model.parts.length - 3 },
+      { label: 'Broj potrebnih klizača, ručki i nosača polica ulazi u troškovnik',
+        passed: hardwareLines.find(line => line.name === 'Par bočnih klizača')?.qty === 3 &&
+          hardwareLines.find(line => line.name === 'Ručka za fioku')?.qty === 3 &&
+          hardwareLines.find(line => line.name === 'Nosač police')?.qty === 12 },
+      { label: 'Izabrani okovi ulaze u cenu i mere klizača moraju odgovarati artiklu',
+        passed: pricedDeskCosts.hardwareTotal === 36 && deskValidation(pricedDesk).length === 0 &&
+          deskValidation({ ...pricedDesk, desk: { ...pricedDesk.desk, slideLength: 500 } }).some(e => e.field === 'deskSlideLength') },
+      { label: 'Backup čuva konfiguraciju stola i izabrane okove',
+        passed: deskBackup.data.elements[0].desk.wideDrawer &&
+          deskBackup.data.elements[0].desk.rightCount === 3 &&
+          deskBackup.data.elements[0].desk.sliderHardwareId === 'desk-slider' },
+      { label: 'Neispravne mere i zazor blokiraju model i troškovnik',
+        passed: deskValidation({ ...deskComplex, desk: { ...deskComplex.desk, slideClearance: 0 } }).some(e => e.field === 'deskSlideClearance') &&
+          deskValidation({ ...deskComplex, width: 700 }).some(e => e.field === 'width') &&
+          quoteElementCosts({ ...deskComplex, depth: 100 }, {}).missing.some(m => m.includes('Radni sto')) }
+    ] });
+    db.hardware.length = 0;
+    const bedsideBase = { ...base, id: 'bedside-regression', name: 'Noćni', type: 'Noćni ormarić',
+      width: 500, height: 600, depth: 400, bedside: bedsideSettingsFromValues({}) };
+    const bedsideDoor = { ...bedsideBase, bedside: { ...bedsideBase.bedside, mode: 'door', shelfCount: 2 } };
+    const bedsideOpen = { ...bedsideBase, bedside: { ...bedsideBase.bedside, mode: 'open', shelfCount: 2 } };
+    const bedsideModels = [bedsideBase, bedsideDoor, bedsideOpen].map(bedsideModel);
+    const bedsideLines = quoteHardwareLinesForElement(bedsideDoor);
+    db.hardware.push(
+      { id: 'bedside-hinge', category: 'hinge', name: 'Šarka', unit: 'kom', price: 2, priceSet: true },
+      { id: 'bedside-handle', category: 'handle', name: 'Ručka', unit: 'kom', price: 3, priceSet: true },
+      { id: 'bedside-support', category: 'shelf_support', name: 'Nosač', unit: 'kom', price: 0.5, priceSet: true }
+    );
+    const pricedBedside = { ...bedsideDoor, bedside: { ...bedsideDoor.bedside,
+      hingeHardwareId: 'bedside-hinge', handleHardwareId: 'bedside-handle', shelfSupportHardwareId: 'bedside-support' } };
+    const bedsideBackup = normalizeBackupPayload({ projects: [], elements: [pricedBedside], materials: db.materials, hardware: db.hardware });
+    results.push({ name: 'Noćni ormarić', assertions: [
+      { label: 'Dve stranice su do poda, ploče između njih, a fioke imaju kutije i frontove',
+        passed: bedsideValidation(bedsideBase).length === 0 && partsFor(bedsideBase).length === 17 &&
+          partsFor(bedsideBase).find(p => p.name === 'Leva stranica')?.width === 600 &&
+          partsFor(bedsideBase).find(p => p.name === 'Gornja ploča')?.width === 464 &&
+          partsFor(bedsideBase).filter(p => p.name.endsWith(' — front')).length === 2 },
+      { label: 'Vrata i police i otvorene police imaju ispravne delove i mere',
+        passed: partsFor(bedsideDoor).filter(p => p.name.startsWith('Polica')).length === 2 &&
+          partsFor(bedsideDoor).some(p => p.name === 'Vrata' && p.width === 458 && p.height === 558 && p.hinges === 2 && p.hinge_holes === 2) &&
+          !partsFor(bedsideOpen).some(p => p.name === 'Vrata') &&
+          partsFor(bedsideOpen).filter(p => p.name.startsWith('Polica')).length === 2 },
+      { label: 'Delovi svih rasporeda ne preklapaju se, a fioke naležu na front',
+        passed: bedsideModels.every(m => m.parts.every((a, i) => m.parts.slice(i + 1).every(b => !overlap(a, b)))) &&
+          bedsideModels[0].parts.filter(p => p.name.endsWith(' — leva stranica kutije')).every(p => p.z >= 3 && p.z + p.depth === 382) },
+      { label: '3D model koristi krojne delove i opcione frontove',
+        passed: cabinet3DModelData(bedsideBase, true).parts.length === partsFor(bedsideBase).length &&
+          cabinet3DModelData(bedsideBase, false).parts.length === partsFor(bedsideBase).length - 2 },
+      { label: 'Odgovarajuće količine okova ulaze u troškovnik, uključujući izabrane cene',
+        passed: bedsideLines.find(p => p.name === 'Šarka 110°')?.qty === 2 &&
+          bedsideLines.find(p => p.name === 'Nosač police')?.qty === 8 &&
+          quoteElementCosts(pricedBedside, {}).hardwareTotal === 11 },
+      { label: 'Neispravne dimenzije i klizači blokiraju konačan obračun',
+        passed: bedsideValidation({ ...bedsideBase, depth: 200 }).some(e => e.field === 'bedsideSlideLength') &&
+          bedsideValidation({ ...bedsideBase, bedside: { ...bedsideBase.bedside, drawerCount: 0 } }).some(e => e.field === 'bedsideDrawerCount') &&
+          quoteElementCosts({ ...bedsideBase, depth: 200 }, {}).missing.some(m => m.includes('Noćni ormarić')) },
+      { label: 'Backup čuva raspored i izabrane artikle',
+        passed: bedsideBackup.data.elements[0].bedside.mode === 'door' &&
+          bedsideBackup.data.elements[0].bedside.shelfCount === 2 &&
+          bedsideBackup.data.elements[0].bedside.hingeHardwareId === 'bedside-hinge' }
+    ] });
+    db.hardware.length = 0;
+
+    const tvSettings = tvSettingsFromValues({});
+    tvSettings.fields[0] = { mode: 'door', width: 500, count: 2 };
+    tvSettings.fields[1] = { mode: 'drawers', width: 600, count: 2 };
+    tvSettings.fields[2] = { mode: 'open', width: 628, count: 1 };
+    const tvBase = { ...base, id: 'tv-regression', name: 'TV', type: 'TV komoda',
+      width: 1800, height: 600, depth: 450, tv: tvSettings };
+    const tvVariants = ['floor', 'feet', 'wall'].flatMap(support => ['inset', 'overlay'].map(frontFit =>
+      ({ ...tvBase, tv: { ...tvSettings, support, frontFit } })));
+    const tvOverlay = tvVariants.find(e => e.tv.support === 'feet' && e.tv.frontFit === 'overlay');
+    const tvManual = { ...tvBase, tv: { ...tvSettings, widthMode: 'manual' } };
+    const tvMissingSupport = quoteElementCosts(tvOverlay, {});
+    const tvSupportPriced = quoteElementCosts({ ...tvOverlay, tv: { ...tvOverlay.tv, supportPrice: 3 } }, {});
+    const tvBackup = normalizeBackupPayload({ projects: [], elements: [tvOverlay], materials: db.materials, hardware: db.hardware });
+    const tvCheckOverlap = model => model.parts.every((a, i) => model.parts.slice(i + 1).every(b => !overlap(a, b)));
+    db.materials.push({ id: 'tv-depth-thick-front', name: 'Deblji front', thickness: 25 });
+    const depthBase = { ...base, width: 900, height: 800, depth: 600, partitions: 0, doorType: 'Standardna',
+      fieldConfigs: [{ frontMode: 'door_only', drawers: 0, shelves: 0 }], depthIncludesOverlay: true };
+    const depthCases = ['Garderober', 'Komoda', 'Donji kuhinjski', 'Gornji kuhinjski'].map(type => ({ ...depthBase, type }));
+    const mixedDepth = { ...depthBase, type: 'Garderober', partitions: 1, fieldConfigs: [
+      { frontMode: 'door_only', doorFrontMaterialId: 'tv-depth-thick-front', drawers: 0 },
+      { frontMode: 'drawers_open', drawers: 1, sliderLength: 400, drawerFrontFit: 'inset' }
+    ] };
+    const mixedFronts = cabinet3DModelData(mixedDepth, true).parts;
+    results.push({ name: 'TV komoda i ukupna dubina', assertions: [
+      { label: 'Sva tri oslonca i oba položaja fronta imaju nepreklopljenu konstrukciju',
+        passed: tvVariants.every(e => tvValidation(e).length === 0 && tvCheckOverlap(tvModel(e))) },
+      { label: 'Preklopni front ulazi u ukupnu dubinu, a uvučeni ne skraćuje korpus',
+        passed: tvModel(tvOverlay).bodyDepth === 432 && tvModel(tvVariants[0]).bodyDepth === 450 &&
+          tvModel(tvOverlay).parts.filter(p => p.front).every(p => p.z + p.depth === 450) },
+      { label: 'Visina na nogicama uključuje oslonce, a fioke, vrata i police su nezavisni',
+        passed: tvModel(tvOverlay).parts.find(p => p.name === 'Leva stranica')?.height === 500 &&
+          tvCounts(tvOverlay).drawers === 2 && tvCounts(tvOverlay).doors === 1 && tvCounts(tvOverlay).shelves === 3 },
+      { label: 'Ručne širine moraju odgovarati raspoloživom otvoru',
+        passed: tvValidation(tvManual).length === 0 &&
+          tvValidation({ ...tvManual, tv: { ...tvManual.tv, fields: tvManual.tv.fields.map((f, i) => i === 0 ? { ...f, width: 499 } : f) } }).some(e => e.field === 'tvField0Width') },
+      { label: 'Nedostajuća cena oslonaca blokira obračun i uneta cena ulazi u trošak',
+        passed: tvMissingSupport.missing.some(m => m.includes('Nogica TV komode')) &&
+          tvSupportPriced.hardware.find(h => h.name === 'Nogica TV komode')?.amount === 12 },
+      { label: 'Okovi prate vrata, fioke i police svih TV polja',
+        passed: [['Par bočnih klizača', 2], ['Šarka 110°', 2], ['Ručka', 3], ['Nosač police', 12], ['Nogica TV komode', 4]]
+          .every(([name, qty]) => tvSupportPriced.hardware.find(h => h.name === name)?.qty === qty) },
+      { label: 'Nedostajuća polja i predugački klizači ne prolaze validaciju',
+        passed: tvValidation({ ...tvOverlay, tv: { ...tvOverlay.tv, fields: [] } }).length > 0 &&
+          tvValidation({ ...tvOverlay, tv: { ...tvOverlay.tv, slideLength: 450 } }).length > 0 },
+      { label: '3D i tehnički list koriste iste delove i prikazuju polja',
+        passed: cabinet3DModelData(tvVariants[0], true).parts.length === partsFor(tvVariants[0]).length &&
+          technicalDimensionData(tvOverlay).fields.length === 3 && technicalDimensionScheduleHtml(tvOverlay).includes('Polje 2') },
+      { label: 'Podešavanja TV komode preživljavaju backup',
+        passed: tvBackup.data.elements[0].tv.frontFit === 'overlay' && tvBackup.data.elements[0].tv.fields[1].mode === 'drawers' },
+      { label: 'Novo pravilo skraćuje korpus za debljinu fronta, stari elementi ostaju nepromenjeni',
+        passed: depthCases.every(e => partsFor(e).find(p => p.name === 'Bočna stranica')?.height === 582 &&
+          partsFor({ ...e, depthIncludesOverlay: false }).find(p => p.name === 'Bočna stranica')?.height === 600 &&
+          cabinet3DModelData(e, true).parts.find(p => p.name === 'Vrata polja 1')?.z === 582) },
+      { label: 'Kod donje kuhinje radna ploča je 40 mm dublja od novog korpusa',
+        passed: partsFor(depthCases[2]).find(p => p.name === 'Radna ploča 37 mm')?.height === 622 &&
+          technicalDimensionData(depthCases[2]).construction.worktopDepth === 622 },
+      { label: 'Uvučeni front ne skraćuje korpus',
+        passed: partsFor({ ...depthBase, type: 'Garderober', doorType: 'Uvučena' }).find(p => p.name === 'Bočna stranica')?.height === 600 },
+      { label: 'Deblji preklopni i uvučeni frontovi koriste istu prednju ravan korpusa',
+        passed: overlayDepthInfo(mixedDepth).reduction === 25 &&
+          mixedFronts.find(p => p.name === 'Vrata polja 1')?.z === 575 &&
+          mixedFronts.find(p => p.name === 'Front fioke 2.1')?.z === 557 },
+      { label: 'Klizač mora stati u korpus nakon uračunavanja fronta',
+        passed: totalDepthValidation({ ...mixedDepth, fieldConfigs: [mixedDepth.fieldConfigs[0],
+          { ...mixedDepth.fieldConfigs[1], sliderLength: 550 }] }).length > 0 }
+    ] });
+
+    const shoeSettings = shoeSettingsFromValues({ shoeFieldCount: 5 });
+    shoeSettings.fields = [
+      { mode: 'shelves', width: 300, count: 3, door: true },
+      { mode: 'angled', width: 300, count: 2, door: false },
+      { mode: 'tilt', width: 300, count: 3, door: false },
+      { mode: 'open', width: 300, count: 2, door: false },
+      { mode: 'drawers', width: 300, count: 2, door: false },
+      { mode: 'open', width: 300, count: 1, door: false }
+    ];
+    const shoeBase = { ...base, id: 'shoe-regression', name: 'Cipelarnik', type: 'Cipelarnik',
+      width: 1500, height: 1000, depth: 320, shoe: shoeSettings };
+    const shoeInset = shoeBase, shoeOverlay = { ...shoeBase, shoe: { ...shoeSettings, frontFit: 'overlay' } };
+    const shoeCheckOverlap = e => {
+      const parts = shoeModel(e).parts.filter(p => !p.visual);
+      return parts.every((a, i) => parts.slice(i + 1).every(b => {
+        const stopOnShelf = (a.onSloped && b.sloped) || (b.onSloped && a.sloped);
+        return stopOnShelf || !overlap(a, b);
+      }));
+    };
+    const shoeSteps = shoeModel(shoeOverlay).parts.filter(p => p.visual);
+    const shoeShelf = shoeModel(shoeOverlay).parts.find(p => p.sloped);
+    db.hardware.push({ id: 'shoe-tilt', category: 'tilt_mechanism', name: 'Kipujući mehanizam', unit: 'kom', price: 15, priceSet: true });
+    const shoeMissing = quoteElementCosts(shoeOverlay, {});
+    const shoePriced = quoteElementCosts({ ...shoeOverlay, shoe: { ...shoeSettings, frontFit: 'overlay', tiltHardwareId: 'shoe-tilt' } }, {});
+    const shoeBackup = normalizeBackupPayload({ projects: [], elements: [shoeOverlay], materials: db.materials, hardware: db.hardware });
+    results.push({ name: 'Cipelarnik', assertions: [
+      { label: 'Svi načini odlaganja imaju ispravnu i nepreklopljenu konstrukciju u oba položaja fronta',
+        passed: [shoeInset, shoeOverlay].every(e => shoeValidation(e).length === 0 && shoeCheckOverlap(e)) },
+      { label: 'Preklopni front ulazi u ukupnu dubinu, sokla je uvučena, a stranice idu do poda',
+        passed: shoeModel(shoeOverlay).bodyDepth === 302 && shoeModel(shoeInset).bodyDepth === 320 &&
+          [shoeInset, shoeOverlay].every(e => shoeModel(e).parts.filter(p => p.front).every(p => p.z + p.depth === 320)) &&
+          shoeModel(shoeOverlay).parts.find(p => p.name === 'Sokla').z === 254 &&
+          shoeModel(shoeOverlay).parts.find(p => p.name === 'Leva stranica').height === 1000 },
+      { label: 'Kose police imaju dužinu po nagibu, graničnik i ilustrativne stepenice unutar svog obima',
+        passed: Math.abs(shoeShelf.cutHeight - 299 / Math.cos(15 * Math.PI / 180)) < 0.01 &&
+          shoeModel(shoeOverlay).parts.filter(p => p.name.includes('graničnik kose police')).length === 2 &&
+          shoeSteps.length === 16 && shoeSteps.every(step => step.y >= shoeModel(shoeOverlay).parts.find(p => p.sloped && p.name === step.name.split(' (')[0]).y - 0.001) },
+      { label: 'Kipujući nivoi imaju front, nosač i pregrade; polica i otvorene pregrade se razlikuju',
+        passed: [shoeModel(shoeOverlay).parts.filter(p => p.name.includes('kipujući front')).length,
+          shoeModel(shoeOverlay).parts.filter(p => p.name.includes('nosač obuće')).length,
+          shoeModel(shoeOverlay).parts.filter(p => p.name.includes('pregrada nivoa')).length,
+          shoeModel(shoeOverlay).parts.filter(p => /— polica \d$/.test(p.name)).length,
+          shoeModel(shoeOverlay).parts.filter(p => /— pregrada \d$/.test(p.name)).length].join() === '3,3,2,3,2' },
+      { label: 'Raspored frontova se određuje po poljima (vrata, kipujući, kombinacija, otvoren)',
+        passed: shoeFrontSummary([{ mode: 'shelves', door: true }, { mode: 'angled', door: true }]) === 'Vrata preko polica' &&
+          shoeFrontSummary([{ mode: 'tilt' }]) === 'Kipujući frontovi' &&
+          shoeFrontSummary(shoeSettings.fields) === 'Kombinacija frontova' &&
+          shoeFrontSummary([{ mode: 'open' }, { mode: 'shelves', door: false }]) === 'Otvoreni cipelarnik bez frontova' },
+      { label: 'Cipelarnik bez frontova ne skraćuje korpus za preklopni front',
+        passed: shoeModel({ ...shoeOverlay, shoe: { ...shoeSettings, frontFit: 'overlay', fieldCount: 1, fields: [{ mode: 'open', width: 300, count: 2, door: false }] } }).bodyDepth === 320 },
+      { label: 'Okovi prate vrata, fioke, police i kipujuće nivoe; kipujući mehanizam bez artikla blokira ponudu',
+        passed: [['Par bočnih klizača', 2], ['Šarka 110°', hinges(shoeDoorHeight(shoeOverlay))], ['Ručka', 6], ['Nosač police', 12], ['Kipujući mehanizam', 3]]
+          .every(([name, qty]) => shoePriced.hardware.find(h => h.name === name)?.qty === qty) &&
+          shoeMissing.missing.some(m => m.includes('Kipujući mehanizam')) &&
+          shoePriced.hardware.find(h => h.name === 'Kipujući mehanizam')?.amount === 45 },
+      { label: 'Neispravni nagib, previše nivoa i pogrešan artikal ne prolaze validaciju',
+        passed: shoeValidation({ ...shoeOverlay, shoe: { ...shoeSettings, frontFit: 'overlay', angle: 35 } }).some(e => e.field === 'shoeAngle') &&
+          shoeValidation({ ...shoeOverlay, height: 400 }).some(e => e.field === 'shoeField2Count') &&
+          shoeValidation({ ...shoeOverlay, shoe: { ...shoeSettings, frontFit: 'overlay', sliderHardwareId: 'shoe-tilt' } }).some(e => e.field === 'shoeSliderHardwareId') },
+      { label: '3D, krojna lista i tehnički list koriste isti model',
+        passed: cabinet3DModelData(shoeOverlay, true).parts.length === shoeModel(shoeOverlay).parts.filter(p => !p.cutOnly).length &&
+          partsFor(shoeOverlay).length === shoeModel(shoeOverlay).parts.filter(p => !p.visual).length &&
+          technicalDimensionData(shoeOverlay).fields.length === 5 },
+      { label: 'Podešavanja cipelarnika preživljavaju backup',
+        passed: shoeBackup.data.elements[0].shoe.frontFit === 'overlay' && shoeBackup.data.elements[0].shoe.fields[2].mode === 'tilt' }
+    ] });
+
+    db.materials.push({ id: 'bookcase-thick', name: 'Masivna polica', thickness: 25, price: 18, priceSet: true });
+    db.hardware.push(
+      { id: 'bookcase-slider', category: 'slider', name: 'Klizač', unit: 'par', price: 8, priceSet: true, length: 350, sideClearance: 12.7 },
+      { id: 'bookcase-hinge', category: 'hinge', name: 'Šarka', unit: 'kom', price: 2, priceSet: true },
+      { id: 'bookcase-handle', category: 'handle', name: 'Ručka', unit: 'kom', price: 1.5, priceSet: true },
+      { id: 'bookcase-support', category: 'shelf_support', name: 'Nosač', unit: 'kom', price: 0.25, priceSet: true }
+    );
+    const bookcaseSettings = bookcaseSettingsFromValues({ bookcaseFieldCount: 4 });
+    Object.assign(bookcaseSettings, {
+      widthMode: 'manual', frontFit: 'overlay', shelfMaterialId: 'bookcase-thick',
+      fields: [
+        { mode: 'open', shelfType: 'adjustable', width: 250, count: 2 },
+        { mode: 'doors', shelfType: 'angled', width: 300, count: 2 },
+        { mode: 'open', shelfType: 'thick', width: 260, count: 1 },
+        { mode: 'drawers', shelfType: 'adjustable', width: 300, count: 2 },
+        { mode: 'open', shelfType: 'adjustable', width: 300, count: 2 },
+        { mode: 'open', shelfType: 'adjustable', width: 300, count: 2 }
+      ],
+      sliderHardwareId: 'bookcase-slider', hingeHardwareId: 'bookcase-hinge',
+      handleHardwareId: 'bookcase-handle', shelfSupportHardwareId: 'bookcase-support'
+    });
+    const bookcaseBase = { ...base, id: 'bookcase-regression', name: 'Biblioteka',
+      type: 'Biblioteka / poličar', width: 1200, height: 1800, depth: 600, depthIncludesOverlay: true,
+      bookcase: bookcaseSettings };
+    const bookcaseInset = { ...bookcaseBase, bookcase: { ...bookcaseSettings, frontFit: 'inset' } };
+    const bookcaseModelOverlay = bookcaseModel(bookcaseBase);
+    const bookcaseModelInset = bookcaseModel(bookcaseInset);
+    const bookcaseCosts = quoteElementCosts(bookcaseBase, {});
+    const bookcaseMissingHardware = quoteElementCosts({
+      ...bookcaseBase, bookcase: { ...bookcaseSettings, handleHardwareId: '' }
+    }, {});
+    const bookcaseBackup = normalizeBackupPayload({ projects: [], elements: [bookcaseBase], materials: db.materials, hardware: db.hardware });
+    const bookcaseStructuralParts = bookcaseModelOverlay.parts.filter(part => !part.visual && !part.cutOnly);
+    const bookcaseNoOverlap = bookcaseStructuralParts.every((part, index) =>
+      bookcaseStructuralParts.slice(index + 1).every(other => !overlap(part, other)));
+    const bookcaseEqual = { ...bookcaseBase, bookcase: { ...bookcaseSettings, widthMode: 'equal', fieldCount: 3 } };
+    results.push({ name: 'Biblioteka / poličar', assertions: [
+      { label: 'Jednake/ručne širine, vrata, fioke i police po polju prolaze validaciju',
+        passed: bookcaseValidation(bookcaseBase).length === 0 &&
+          bookcaseFields(bookcaseBase).map(f => f.width).join() === '250,300,260,300' &&
+          bookcaseFields(bookcaseEqual).map(f => f.width).join() === '376,376,376' && bookcaseNoOverlap },
+      { label: 'Otvorena i zatvorena polja imaju punu svetlu širinu polica',
+        passed: bookcaseModelOverlay.parts.find(p => p.name === 'Polje 1 — polica 1')?.width === 250 &&
+          bookcaseModelOverlay.parts.find(p => p.name === 'Polje 2 — kosa polica 1')?.width === 300 },
+      { label: 'Police iza fronta su uvučene po debljini fronta uz 3 mm zazor',
+        passed: bookcaseModelOverlay.parts.find(p => p.name === 'Polje 2 — kosa polica 1')?.z === 3 &&
+          bookcaseModelOverlay.parts.find(p => p.name === 'Polje 2 — kosa polica 1')?.depth === 576 &&
+          bookcaseModelInset.parts.find(p => p.name === 'Polje 2 — kosa polica 1')?.depth === 576 },
+      { label: 'Otvorene police ostaju pune dubine, a deblja polica koristi izabrani materijal',
+        passed: bookcaseModelOverlay.parts.find(p => p.name === 'Polje 1 — polica 1')?.depth === 579 &&
+          bookcaseModelOverlay.parts.find(p => p.name === 'Polje 3 — debela polica 1')?.height === 25 &&
+          partsFor(bookcaseBase).find(p => p.name === 'Polje 3 — debela polica 1')?.materialId === 'bookcase-thick' &&
+          bookcaseCosts.materials.find(row => row.id === 'bookcase-thick')?.area > 0 },
+      { label: 'Ukupna dubina uključuje nova preklopna vrata, a uvučena i stara semantika ostaju pune',
+        passed: bookcaseModelOverlay.bodyDepth === 582 && bookcaseModelInset.bodyDepth === 600 &&
+          bookcaseModel({ ...bookcaseBase, depthIncludesOverlay: false }).bodyDepth === 600 },
+      { label: 'Okov fioka, vrata, ručke i podesivih polica ulazi u obračun',
+        passed: [['Klizač', 2], ['Šarka', hinges(bookcaseDoorHeight(bookcaseBase))],
+          ['Ručka', 3], ['Nosač', 8]].every(([name, qty]) =>
+          bookcaseCosts.hardware.find(item => item.name === name)?.qty === qty) &&
+          bookcaseMissingHardware.missing.some(message => message.includes('Okov „Ručka“')) },
+      { label: 'Krojna lista, 3D i tehnički raspored koriste delove iste konstrukcije',
+        passed: partsFor(bookcaseBase).length === bookcaseModelOverlay.parts.filter(part => !part.visual).length &&
+          cabinet3DModelData(bookcaseBase, true).parts.length === bookcaseModelOverlay.parts.filter(part => !part.cutOnly).length &&
+          technicalDimensionData(bookcaseBase).fields.length === 4 &&
+          technicalDimensionRows(bookcaseBase).some(row => row.name === 'Polje 2 — sadržaj') &&
+          technicalDimensionScheduleHtml(bookcaseBase).includes('Polje 2') },
+      { label: 'Invalidna širina, tanak materijal deblje police i neodgovarajući okov se odbijaju',
+        passed: bookcaseValidation({ ...bookcaseBase, bookcase: { ...bookcaseSettings, widthMode: 'manual',
+          fields: bookcaseSettings.fields.map((field, index) => index === 0 ? { ...field, width: 249 } : field) } })
+          .some(error => error.field === 'bookcaseField0Width') &&
+          bookcaseValidation({ ...bookcaseBase, bookcase: { ...bookcaseSettings, shelfMaterialId: 'corpus' } })
+            .some(error => error.field === 'bookcaseShelfMaterialId') &&
+          bookcaseValidation({ ...bookcaseBase, bookcase: { ...bookcaseSettings, hingeHardwareId: 'bookcase-slider' } })
+            .some(error => error.field === 'bookcaseHingeHardwareId') },
+      { label: 'Podesavanja polja i izbor materijala čuvaju se u backup-u',
+        passed: bookcaseBackup.data.elements[0].bookcase.fields[1].shelfType === 'angled' &&
+          bookcaseBackup.data.elements[0].bookcase.shelfMaterialId === 'bookcase-thick' }
+    ] });
+    db.hardware.length = 0;
+
     runFixture('Komoda — osnovna', {
       ...base, type: 'Komoda', width: 900, height: 800, depth: 450, partitions: 0, drawers: 2,
       fieldConfigs: [{ drawers: 2, frontMode: 'door_only' }]
@@ -697,12 +1017,31 @@
     const wardrobe3DModelWithFronts = cabinet3DModelData(wardrobeTechnicalFixture, true);
     const kitchen3DModel = cabinet3DModelData(technicalFixture);
     const kitchen3DModelWithFronts = cabinet3DModelData(technicalFixture, true);
+    db.materials.push({ id: 'alternate-front', name: 'Drugi front', baseColor: '#ff0000', textureScale: 200, grainDirection: 'horizontal' });
+    const material3DModel = cabinet3DModelData({
+      ...technicalFixture,
+      fieldConfigs: [
+        { frontMode: 'door_only', doorFrontMaterialId: 'alternate-front', textureContinuity: 'field' },
+        { drawers: 2, drawerZoneHeight: 420, frontMode: 'door_external', drawerFrontMaterialIds: ['alternate-front', ''] }
+      ]
+    }, true);
+    const texturedGeometry = cabinet3DGeometry({ parts: [
+      { x: 600, y: 0, z: 0, width: 600, height: 600, depth: 18, color: [1, 1, 1], materialId: 'alternate-front', textureOrigin: { x: 0, y: 0 } }
+    ] });
+    const dresser3DModel = cabinet3DModelData({
+      ...base, type: 'Komoda', width: 900, height: 800, depth: 450, partitions: 0,
+      fieldConfigs: [{ drawers: 2, drawerZoneHeight: 450, frontMode: 'drawers_open', drawerFrontMaterialIds: ['alternate-front', ''] }]
+    }, true);
+    db.materials.pop();
     results.push({
       name: '3D prikaz — model konstrukcije',
       assertions: [
         { label: 'Garderober zadržava bočne stranice visine 2400 mm i prednju soklu', passed: wardrobe3DModel.parts.some(part => part.name === 'Leva bočna stranica' && part.height === 2400) && wardrobe3DModel.parts.some(part => part.name === 'Prednja sokla garderobera' && part.y === 0 && part.height === 30) },
         { label: 'Frontovi se prikazuju samo kada su uključeni', passed: !wardrobe3DModel.parts.some(part => part.name === 'Vrata polja 1') && wardrobe3DModelWithFronts.parts.some(part => part.name === 'Vrata polja 1') },
-        { label: 'Kuhinja koristi pregradu, postojeće police, završnu visinu i frontove', passed: kitchen3DModel.parts.some(part => part.name === 'Vertikalna pregrada 1') && kitchen3DModel.parts.filter(part => part.name.startsWith('Polica ')).length === 1 && kitchen3DModel.parts.some(part => part.name === 'Radna ploča' && part.height === 37 && part.y === 863) && kitchen3DModelWithFronts.parts.some(part => part.kind === 'front') }
+        { label: 'Kuhinja koristi pregradu, postojeće police, završnu visinu i frontove', passed: kitchen3DModel.parts.some(part => part.name === 'Vertikalna pregrada 1') && kitchen3DModel.parts.filter(part => part.name.startsWith('Polica ')).length === 1 && kitchen3DModel.parts.some(part => part.name === 'Radna ploča' && part.height === 37 && part.y === 863 && part.materialId === 'corpus') && kitchen3DModelWithFronts.parts.some(part => part.kind === 'front') },
+        { label: '3D model koristi materijale korpusa, leđa i pojedinačnih frontova', passed: material3DModel.parts.some(part => part.name === 'Gornja ploča' && part.materialId === 'corpus') && material3DModel.parts.some(part => part.name === 'Leđa' && part.materialId === 'back') && material3DModel.parts.some(part => part.name === 'Vrata polja 1' && part.materialId === 'alternate-front' && part.color[0] === 1 && part.color[1] === 0 && part.textureOrigin.x === 18) && material3DModel.parts.some(part => part.name === 'Front fioke 2.1' && part.materialId === 'alternate-front' && part.y > material3DModel.parts.find(other => other.name === 'Front fioke 2.2').y) && material3DModel.parts.some(part => part.name === 'Front fioke 2.2' && part.materialId === 'front') },
+        { label: 'Komoda prikazuje materijal izabran za pojedinačni front fioke', passed: dresser3DModel.parts.filter(part => part.kind === 'front').length === 2 && dresser3DModel.parts.some(part => part.name === 'Front fioke 1.1' && part.materialId === 'alternate-front') },
+        { label: 'Koordinate teksture uvažavaju smer, skalu i zajednički početak', passed: texturedGeometry.ranges.length === 1 && texturedGeometry.texCoords.length === 72 && Math.abs(texturedGeometry.texCoords[0]) < 0.0001 && Math.abs(texturedGeometry.texCoords[1] + 0.5) < 0.0001 }
       ]
     });
 
@@ -848,8 +1187,8 @@
       trimByMaterial: { 'quote-corpus': 10, 'quote-back': 10 }
     };
     const quoteBoardModel = quoteBuildModel(db.projects[0]);
-    const quoteWholeBoardCost = quoteBoardModel.materialWaste.reduce((sum, item) =>
-      sum + quoteMoney(item.purchasedArea * item.unitPrice), 0);
+    const quoteWholeBoardCost = quoteMoney(quoteBoardModel.materialWaste.reduce((sum, item) =>
+      sum + quoteMoney(item.purchasedArea * item.unitPrice), 0));
     const quoteWasteAmountsValid = quoteBoardModel.materialWaste.every(item =>
       item.complete && item.wasteAmount === quoteMoney(item.wasteArea * item.unitPrice));
     const quoteCostingHtml = quoteCostingMarkup(quoteBoardModel);
@@ -857,10 +1196,43 @@
       ...db.projects[0],
       cuttingSettings: {
         ...db.projects[0].cuttingSettings,
-        trimByMaterial: { ...db.projects[0].cuttingSettings.trimByMaterial, 'quote-corpus': 610 }
+        trimByMaterial: { ...db.projects[0].cuttingSettings.trimByMaterial, 'quote-corpus': 800 }
       }
     };
     const incompleteCuttingQuote = quoteBuildModel(incompleteCuttingProject);
+    db.materials.find(item => item.id === 'quote-corpus').price = 1;
+    db.elements.push(
+      { ...quoteWardrobe, id: 'quote-wardrobe-2' },
+      { ...quoteWardrobe, id: 'quote-wardrobe-3' }
+    );
+    const splitBoardModel = quoteBuildModel(db.projects[0]);
+    const splitBoardTotalsMatch = splitBoardModel.materialWaste.every(item =>
+      item.complete && quoteMoney(splitBoardModel.elements.reduce((sum, elementCost) =>
+        sum + elementCost.materials.filter(line => line.id === item.id)
+          .reduce((lineSum, line) => lineSum + line.amount, 0), 0)) ===
+        quoteMoney(item.purchasedArea * item.unitPrice));
+    db.elements.splice(1);
+    db.materials.find(item => item.id === 'quote-corpus').price = 10;
+    const edgeAssignments = {};
+    partsFor(quoteWardrobe).filter(part => quoteEdgeLength(part) > 0).forEach((part, index) => {
+      edgeAssignments[quotePartKey(quoteWardrobe, part)] = index % 2 ? 'band-b' : 'band-a';
+    });
+    const extrasProject = {
+      ...db.projects[0],
+      quote: {
+        ...db.projects[0].quote, includeLabor: false, rodSupportPrice: 0.5,
+        edgeBands: [{ id: 'band-a', name: 'ABS beli', price: 2 }, { id: 'band-b', name: 'ABS hrast', price: 3 }],
+        edgeAssignments, consumables: [{ name: 'Lepak', qty: 2.5, unit: 'kg', price: 4 }]
+      }
+    };
+    const extrasModel = quoteBuildModel(extrasProject);
+    const missingBandModel = quoteBuildModel({ ...extrasProject, quote: { ...extrasProject.quote, edgeAssignments: {} } });
+    const missingConsumableModel = quoteBuildModel({ ...extrasProject, quote: { ...extrasProject.quote, consumables: [{ name: 'Lepak', qty: 1, unit: 'kg', price: null }] } });
+    const zeroConsumableModel = quoteBuildModel({ ...extrasProject, quote: { ...extrasProject.quote, consumables: [], noConsumables: true } });
+    const extrasForm = document.createElement('form');
+    extrasForm.innerHTML = quoteExtrasMarkup(extrasModel);
+    extrasForm.querySelectorAll('[data-edge-assignment]').forEach(select => { select.value = select.dataset.selectedBand; });
+    const savedExtras = quoteReadExtras(extrasForm, {});
     const quoteWardrobeCosts = quoteElementCosts(quoteWardrobe);
     const pricedRod = quoteWardrobeCosts.hardware.find(item => item.id === 'quote-rod');
     const quotePricedSupportCosts = quoteElementCosts(quoteWardrobe, { rodSupportPrice: 0.5 });
@@ -893,10 +1265,18 @@
     results.push({
       name: 'Troškovnik i ponuda',
       assertions: [
-        { label: 'Otpad i obrezivanje su prikazani po materijalu u troškovniku', passed: quoteBoardModel.materialWaste.length === 2 && quoteBoardModel.materialWaste.some(item => item.trimMm === 10 && item.trimArea > 0) && quoteCostingHtml.includes('Otpad krojenja po materijalu') },
+        { label: 'Otpad i obrezivanje su prikazani po materijalu u troškovniku', passed: ['quote-corpus', 'quote-back'].every(id => quoteBoardModel.materialWaste.some(item => item.id === id && item.trimMm === 10 && item.trimArea > 0)) && quoteCostingHtml.includes('Otpad krojenja po materijalu') },
         { label: 'Cena materijala obuhvata cele kupljene ploče, uključujući otpad', passed: quoteWasteAmountsValid && quoteBoardModel.materialTotal === quoteWholeBoardCost },
+        { label: 'Raspodela na više elemenata čuva cenu celih ploča do centa', passed: splitBoardModel.elements.length === 3 && splitBoardTotalsMatch },
         { label: 'Nepotpun raspored blokira konačnu ponudu', passed: !incompleteCuttingQuote.sale.ready && incompleteCuttingQuote.sale.missing.some(item => item.includes('Krojni plan') && item.includes('nije potpun')) },
         { label: 'Površina krojnog dela uzima u obzir širinu, visinu i količinu', passed: quotePartArea({ width: 500, height: 400, qty: 3 }) === 0.6 },
+        { label: 'Dužina svih označenih ivica uključuje količinu delova', passed: quoteEdgeLength({ width: 500, height: 400, qty: 3, edge_left: 1, edge_right: 1, edge_top: 1, edge_bottom: 1, edge_front: 1, edge_back: 1 }) === 7.8 },
+        { label: 'Gornja ivica sokle prati širinu, a bočne stranice dubinu dela', passed: (() => { const parts = partsFor(quoteWardrobe), plinth = parts.find(part => part.name === 'Sokla garderobera'), side = parts.find(part => part.name === 'Bočna stranica'); return plinth && side && plinth.edge_top_dimension === 'width' && quoteEdgeLength(plinth) === (plinth.width + 2 * plinth.height) / 1000 && edgeText(plinth).includes(`Gornja (${plinth.width})`) && side.edge_top_dimension !== 'width' && edgeText(side).includes(`Gornja (${side.height})`); })() },
+        { label: 'Gornja ivica delova kutije fioke prati dužinu dela', passed: (() => { const parts = unifiedDrawerParts(quoteWardrobe, { index: 1, drawers: 1, width: 500, sliderSideClearance: 12, sliderLength: 400, sliderBottomClearance: 0 }, 18).filter(part => part.edge_top); return parts.length === 2 && parts.every(part => part.edge_top_dimension === 'width' && quoteEdgeLength(part) === part.width * part.qty / 1000 && edgeText(part).includes(`Gornja (${part.width})`)); })() },
+        { label: 'Dodeljene različite trake i potrošni materijal ulaze u trošak i ponudu', passed: extrasModel.sale.ready && extrasModel.edging.rows.some(row => row.band.id === 'band-a') && extrasModel.edging.rows.some(row => row.band.id === 'band-b') && extrasModel.edgeTotal > 0 && extrasModel.consumableTotal === 10 && extrasModel.directTotal === quoteMoney(extrasModel.materialTotal + extrasModel.hardwareTotal + extrasModel.edgeTotal + 10) && extrasModel.sale.lines.some(line => line.name === 'Potrošni materijal' && line.amount === 12) },
+        { label: 'Nedodeljena traka ili nedostajuća cena potrošnog materijala blokira ponudu', passed: !missingBandModel.sale.ready && missingBandModel.sale.missing.some(item => item.includes('kant traku')) && !missingConsumableModel.sale.ready && missingConsumableModel.sale.missing.some(item => item.includes('potrošnog materijala')) },
+        { label: 'Odsustvo potrošnog materijala mora biti potvrđeno', passed: quoteConsumables({}).missing.length > 0 && zeroConsumableModel.sale.ready },
+        { label: 'Dodele i stavke preživljavaju čitanje obrasca', passed: savedExtras.edgeBands.length === 2 && Object.keys(savedExtras.edgeAssignments).length > 0 && savedExtras.consumables[0].qty === 2.5 && savedExtras.consumables[0].price === 4 },
         { label: 'Cena okova po milimetru koristi količinu i cenu iz biblioteke', passed: pricedRod?.qty === 554 && pricedRod.amount === 11.08 },
         { label: 'Nepoznati nosači i cene se označavaju, a ne tretiraju kao nulti trošak', passed: quoteWardrobeCosts.missing.some(item => item.includes('Nosač šipke')) && quoteWardrobeCosts.materialTotal > 0 },
         { label: 'Mogu ručno da se unesu cene nosača šipke i stopica po komadu', passed: quoteSupport?.known && quoteSupport.amount === 1 && quoteFeet?.qty === 4 && quoteFeet.price === 1.25 },
@@ -1076,7 +1456,7 @@
       passed: editorForm.elements.height.min === '337' &&
         editorForm.querySelector('[data-editor-field="height"] label').textContent === 'Ukupna visina sa stopicama i pločom (mm)' &&
         lowerKitchenNote.textContent.includes('763 mm korpus') &&
-        lowerKitchenNote.textContent.includes('640 mm') &&
+        lowerKitchenNote.textContent.includes('Uneta dubina uključuje preklopni front') &&
         lowerKitchenNote.textContent.includes('6 kom') &&
         editorForm.querySelector('#fieldConfigContainer .kitchen-height-note').textContent.includes('900 mm')
     });
@@ -1150,6 +1530,39 @@
       passed: !editorForm.querySelector('.lift-door-box').hidden &&
         upperKitchenParts.some(part => part.name === 'Podizni front polja 1' && part.opening === 'nagore' && part.liftQty === 2) &&
         upperKitchenParts.some(part => part.name === 'Vešalica/zidni veznik' && part.width === 764 && part.height === 100)
+    });
+    setEditorControl('type', 'Radni sto');
+    setEditorControl('width', '1400');
+    setEditorControl('height', '760');
+    setEditorControl('depth', '600');
+    setEditorControl('deskWideDrawer', 'yes');
+    setEditorControl('deskLeftMode', 'drawers');
+    setEditorControl('deskRightMode', 'shelves');
+    setEditorControl('deskRightCount', '3');
+    const deskDraft = normalized(Object.fromEntries(new FormData(editorForm)));
+    editorChecks.push({
+      label: 'Editor stola čuva široku fioku i nezavisne blokove u modelu',
+      passed: !editorForm.querySelector('[data-section="desk"]').hidden &&
+        editorForm.querySelector('[data-section="layout"]').hidden &&
+        deskDraft.desk.wideDrawer && deskDraft.desk.leftMode === 'drawers' &&
+        deskDraft.desk.rightMode === 'shelves' && deskDraft.desk.rightCount === 3 &&
+        partsFor(deskDraft).filter(part => part.name.endsWith(' — front')).length === 3
+    });
+    setEditorControl('type', 'Noćni ormarić');
+    setEditorControl('width', '500');
+    setEditorControl('height', '600');
+    setEditorControl('depth', '400');
+    setEditorControl('bedsideMode', 'door');
+    setEditorControl('bedsideShelfCount', '2');
+    const bedsideDraft = normalized(Object.fromEntries(new FormData(editorForm)));
+    editorChecks.push({
+      label: 'Editor noćnog ormarića čuva raspored i prikazuje samo odgovarajuće kontrole',
+      passed: !editorForm.querySelector('[data-section="bedside"]').hidden &&
+        editorForm.querySelector('[data-section="layout"]').hidden &&
+        editorForm.elements.namedItem('bedsideDrawerCount').closest('.field').hidden &&
+        !editorForm.elements.namedItem('bedsideShelfCount').closest('.field').hidden &&
+        bedsideDraft.bedside.mode === 'door' && bedsideDraft.bedside.shelfCount === 2 &&
+        partsFor(bedsideDraft).some(part => part.name === 'Vrata')
     });
     const draftName = editorForm.elements.namedItem('name');
     draftName.value = 'Sačuvani nacrt';

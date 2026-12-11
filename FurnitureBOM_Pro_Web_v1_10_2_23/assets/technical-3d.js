@@ -2,12 +2,15 @@ const MODEL_3D_VERTEX_SHADER = `
 attribute vec3 aPosition;
 attribute vec3 aNormal;
 attribute vec3 aColor;
+attribute vec2 aTexCoord;
 uniform mat4 uMatrix;
 varying vec3 vColor;
 varying float vLight;
+varying vec2 vTexCoord;
 void main() {
   gl_Position = uMatrix * vec4(aPosition, 1.0);
   vColor = aColor;
+  vTexCoord = aTexCoord;
   vLight = 0.45 + 0.55 * max(dot(normalize(aNormal), normalize(vec3(0.35, 0.8, 0.5))), 0.0);
 }`;
 
@@ -15,8 +18,13 @@ const MODEL_3D_FRAGMENT_SHADER = `
 precision mediump float;
 varying vec3 vColor;
 varying float vLight;
+varying vec2 vTexCoord;
+uniform sampler2D uTexture;
+uniform bool uUseTexture;
 void main() {
-  gl_FragColor = vec4(vColor * vLight, 1.0);
+  vec4 texel = uUseTexture ? texture2D(uTexture, fract(vTexCoord)) : vec4(vColor, 0.0);
+  vec3 surface = mix(vColor, texel.rgb, texel.a);
+  gl_FragColor = vec4(surface * vLight, 1.0);
 }`;
 
 let cabinet3DRenderer = null;
@@ -58,18 +66,18 @@ function cabinet3DModelData(elementData, showFronts = false) {
   const metalColor = [0.47, 0.53, 0.59];
   const parts = [];
 
-  function add(name, x, y, z, partWidth, partHeight, partDepth, color = corpusColor, kind = 'carcass') {
+  function add(name, x, y, z, partWidth, partHeight, partDepth, color = corpusColor, kind = 'carcass', materialId = elementData.corpusMaterialId, textureOrigin = null) {
     if (![x, y, z, partWidth, partHeight, partDepth].every(Number.isFinite)) return;
     if (partWidth <= 0 || partHeight <= 0 || partDepth <= 0) return;
-    parts.push({ name, x, y, z, width: partWidth, height: partHeight, depth: partDepth, color, kind });
+    parts.push({ name, x, y, z, width: partWidth, height: partHeight, depth: partDepth, color, kind, materialId, textureOrigin });
   }
 
-  add('Leva bočna stranica', 0, bodyY, 0, thickness, bodyHeight, depth, wardrobe ? frontColor : corpusColor);
-  add('Desna bočna stranica', width - thickness, bodyY, 0, thickness, bodyHeight, depth, wardrobe ? frontColor : corpusColor);
+  add('Leva bočna stranica', 0, bodyY, 0, thickness, bodyHeight, depth, wardrobe ? frontColor : corpusColor, 'carcass', wardrobe ? elementData.frontMaterialId : elementData.corpusMaterialId);
+  add('Desna bočna stranica', width - thickness, bodyY, 0, thickness, bodyHeight, depth, wardrobe ? frontColor : corpusColor, 'carcass', wardrobe ? elementData.frontMaterialId : elementData.corpusMaterialId);
   add('Gornja ploča', thickness, topY, 0, width - thickness * 2, thickness, depth);
   add('Donja ploča', thickness, bottomY, 0, width - thickness * 2, thickness, depth);
   add('Leđa', 0, wardrobe ? WARDROBE_BOTTOM_OFFSET : bodyY, 0, width,
-    wardrobe ? usableHeight : bodyHeight, backThickness, backColor, 'back');
+    wardrobe ? usableHeight : bodyHeight, backThickness, backColor, 'back', elementData.backMaterialId);
 
   const fields = supportsUnifiedFields(elementData.type)
     ? unifiedFieldConfigs(elementData, thickness)
@@ -96,10 +104,10 @@ function cabinet3DModelData(elementData, showFronts = false) {
     if (field.rod && elementData.type !== 'Donji kuhinjski') {
       const rodY = bottomY + thickness + clearHeight * Math.min(0.9, Math.max(0, +field.rodHeight || 0) / usableHeight);
       add(`Šipka ${index + 1}`, fieldX + 8, rodY, depth * 0.72,
-        Math.max(1, fieldWidth - 16), 10, 10, metalColor, 'hardware');
+        Math.max(1, fieldWidth - 16), 10, 10, metalColor, 'hardware', null);
     }
 
-    if (showFronts && elementData.type !== 'Komoda') {
+    if (showFronts && (elementData.type !== 'Komoda' || Array.isArray(elementData.fieldConfigs))) {
       const mode = frontMode(field.frontMode);
       const layout = externalFrontLayout(elementData, field);
       const faceThickness = Math.max(1, thickness);
@@ -107,22 +115,29 @@ function cabinet3DModelData(elementData, showFronts = false) {
       const frontY = wardrobe ? WARDROBE_BOTTOM_OFFSET : bodyY;
       const frontHeight = layout.effectiveHeight;
       const frontZ = depth - faceThickness;
+      const textureOrigin = field.textureContinuity === 'independent' ? null
+        : { x: field.textureContinuity === 'field' ? fieldX : 0, y: 0 };
 
       if (mode.externalDrawers && layout.drawerCount) {
         const faceHeight = Math.max(1, (layout.zone - layout.gapCount * FRONT_VERTICAL_GAP) / layout.drawerCount);
         const drawerStart = mode.drawersTop ? frontY + frontHeight - layout.zone : frontY;
         for (let drawer = 0; drawer < layout.drawerCount; drawer++) {
-          add(`Front fioke ${index + 1}.${drawer + 1}`, fieldX + 1.5,
+          const frontIndex = layout.drawerCount - drawer - 1;
+          const frontId = material(field.drawerFrontMaterialIds?.[frontIndex])?.id || elementData.frontMaterialId;
+          const color = cabinet3DColor(material(frontId)?.baseColor, frontColor);
+          add(`Front fioke ${index + 1}.${frontIndex + 1}`, fieldX + 1.5,
             drawerStart + drawer * (faceHeight + FRONT_VERTICAL_GAP), frontZ,
-            faceWidth, faceHeight, faceThickness, frontColor, 'front');
+            faceWidth, faceHeight, faceThickness, color, 'front', frontId, textureOrigin);
         }
       }
 
       if (mode.hasDoor) {
         const doorY = mode.drawersTop ? frontY : frontY + (mode.externalDrawers ? layout.zone : 0);
         const doorHeight = frontHeight - (mode.externalDrawers ? layout.zone : 0);
+        const frontId = material(field.doorFrontMaterialId)?.id || elementData.frontMaterialId;
+        const color = cabinet3DColor(material(frontId)?.baseColor, frontColor);
         add(`Vrata polja ${index + 1}`, fieldX + 1.5, doorY, frontZ,
-          faceWidth, doorHeight, faceThickness, frontColor, 'front');
+          faceWidth, doorHeight, faceThickness, color, 'front', frontId, textureOrigin);
       }
     }
     fieldX += fieldWidth;
@@ -130,7 +145,7 @@ function cabinet3DModelData(elementData, showFronts = false) {
 
   if (wardrobe) {
     add('Prednja sokla garderobera', thickness, 0, depth - thickness,
-      width - thickness * 2, WARDROBE_BOTTOM_OFFSET, thickness, frontColor, 'front');
+      width - thickness * 2, WARDROBE_BOTTOM_OFFSET, thickness, frontColor, 'front', elementData.frontMaterialId);
   }
 
   if (lowerKitchen) {
@@ -142,12 +157,12 @@ function cabinet3DModelData(elementData, showFronts = false) {
       footXs.push(width * index / ((+elementData.partitions || 0) + 1) - footWidth / 2);
     }
     footXs.forEach((x, index) => {
-      add(`Stopica ${index + 1}`, x, footY, 10, footWidth, feetHeight, footDepth, metalColor, 'hardware');
+      add(`Stopica ${index + 1}`, x, footY, 10, footWidth, feetHeight, footDepth, metalColor, 'hardware', null);
       add(`Stopica ${index + 1} pozadi`, x, footY, depth - footDepth - 10,
-        footWidth, feetHeight, footDepth, metalColor, 'hardware');
+        footWidth, feetHeight, footDepth, metalColor, 'hardware', null);
     });
     add('Radna ploča', 0, totalHeight - LOWER_KITCHEN_WORKTOP_THICKNESS, -20,
-      width, LOWER_KITCHEN_WORKTOP_THICKNESS, depth + 40, frontColor, 'worktop');
+      width, LOWER_KITCHEN_WORKTOP_THICKNESS, depth + 40, corpusColor, 'worktop', elementData.corpusMaterialId);
   }
 
   if (upperKitchen) {
@@ -155,13 +170,13 @@ function cabinet3DModelData(elementData, showFronts = false) {
       Math.min(100, usableHeight - thickness), thickness);
   }
 
-  if (elementData.type === 'Komoda' && showFronts) {
+  if (elementData.type === 'Komoda' && showFronts && !Array.isArray(elementData.fieldConfigs)) {
     const drawerCount = Math.max(1, +elementData.drawers || 1);
     const faceHeight = Math.max(1, (bodyHeight - (drawerCount + 1) * 3) / drawerCount);
     for (let drawer = 0; drawer < drawerCount; drawer++) {
       add(`Front fioke ${drawer + 1}`, thickness + 1.5,
         bodyY + 3 + drawer * (faceHeight + 3), depth - thickness,
-        width - thickness * 2 - 3, faceHeight, thickness, frontColor, 'front');
+        width - thickness * 2 - 3, faceHeight, thickness, frontColor, 'front', elementData.frontMaterialId);
     }
   }
 
@@ -198,7 +213,7 @@ function cabinet3DCreateRenderer(canvas) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     throw new Error(gl.getProgramInfoLog(program) || 'Nije moguće povezati WebGL program.');
   }
-  const buffers = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
+  const buffers = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
   if (buffers.some(buffer => !buffer)) throw new Error('Nije moguće napraviti WebGL bafer.');
   return {
     gl,
@@ -207,7 +222,11 @@ function cabinet3DCreateRenderer(canvas) {
     position: gl.getAttribLocation(program, 'aPosition'),
     normal: gl.getAttribLocation(program, 'aNormal'),
     color: gl.getAttribLocation(program, 'aColor'),
-    buffers
+    texCoord: gl.getAttribLocation(program, 'aTexCoord'),
+    texture: gl.getUniformLocation(program, 'uTexture'),
+    useTexture: gl.getUniformLocation(program, 'uUseTexture'),
+    buffers,
+    textures: new Map()
   };
 }
 
@@ -263,6 +282,8 @@ function cabinet3DGeometry(model) {
   const positions = [];
   const normals = [];
   const colors = [];
+  const texCoords = [];
+  const ranges = [];
   const faces = [
     { points: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], normal: [0, 0, 1] },
     { points: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], normal: [0, 0, -1] },
@@ -274,20 +295,82 @@ function cabinet3DGeometry(model) {
   const triangles = [0, 1, 2, 0, 2, 3];
 
   model.parts.forEach(part => {
+    const start = positions.length / 3;
+    const mat = material(part.materialId);
+    const scale = Math.max(0.25, Math.min(4, (+mat?.textureScale || 100) / 100));
+    const tileSize = 600 * scale;
     faces.forEach(face => {
       triangles.forEach(index => {
         const point = face.points[index];
         positions.push(part.x + point[0] * part.width, part.y + point[1] * part.height, part.z + point[2] * part.depth);
         normals.push(...face.normal);
         colors.push(...part.color);
+        let u, v;
+        if (face.normal[0]) {
+          u = point[2] * part.depth;
+          v = point[1] * part.height;
+        } else if (face.normal[1]) {
+          u = point[0] * part.width;
+          v = point[2] * part.depth;
+        } else {
+          u = point[0] * part.width + (part.textureOrigin ? part.x - part.textureOrigin.x : 0);
+          v = point[1] * part.height + (part.textureOrigin ? part.y - part.textureOrigin.y : 0);
+        }
+        if (mat?.grainDirection === 'horizontal') [u, v] = [v, -u];
+        texCoords.push(u / tileSize, v / tileSize);
       });
     });
+    ranges.push({ start, count: positions.length / 3 - start, materialId: part.materialId });
   });
   return {
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
-    colors: new Float32Array(colors)
+    colors: new Float32Array(colors),
+    texCoords: new Float32Array(texCoords),
+    ranges
   };
+}
+
+function cabinet3DTexture(renderer, materialId) {
+  const { gl, textures } = renderer;
+  const image = materialId ? textureImages.get(materialId) : null;
+  const cached = textures.get(materialId);
+  if (cached && cached.image !== image) {
+    gl.deleteTexture(cached.texture);
+    textures.delete(materialId);
+  }
+  if (!image?.naturalWidth || !image.naturalHeight) return null;
+  if (textures.has(materialId)) return textures.get(materialId).texture;
+  const texture = gl.createTexture();
+  if (!texture) throw new Error('Nije moguće napraviti 3D teksturu.');
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  let source = image;
+  if (image.naturalWidth > maxSize || image.naturalHeight > maxSize) {
+    const ratio = Math.min(maxSize / image.naturalWidth, maxSize / image.naturalHeight);
+    source = document.createElement('canvas');
+    source.width = Math.max(1, Math.floor(image.naturalWidth * ratio));
+    source.height = Math.max(1, Math.floor(image.naturalHeight * ratio));
+    const context = source.getContext('2d');
+    if (!context) {
+      gl.deleteTexture(texture);
+      throw new Error('Nije moguće pripremiti veliku teksturu.');
+    }
+    context.drawImage(image, 0, 0, source.width, source.height);
+  }
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  const error = gl.getError();
+  if (error !== gl.NO_ERROR) {
+    gl.deleteTexture(texture);
+    throw new Error(`WebGL nije prihvatio teksturu (kod ${error}).`);
+  }
+  textures.set(materialId, { texture, image });
+  return texture;
 }
 
 function cabinet3DAttribute(gl, buffer, location, values, size) {
@@ -382,7 +465,35 @@ function renderCabinet3D(elementData) {
   cabinet3DAttribute(gl, cabinet3DRenderer.buffers[0], cabinet3DRenderer.position, geometry.positions, 3);
   cabinet3DAttribute(gl, cabinet3DRenderer.buffers[1], cabinet3DRenderer.normal, geometry.normals, 3);
   cabinet3DAttribute(gl, cabinet3DRenderer.buffers[2], cabinet3DRenderer.color, geometry.colors, 3);
-  gl.drawArrays(gl.TRIANGLES, 0, geometry.positions.length / 3);
+  cabinet3DAttribute(gl, cabinet3DRenderer.buffers[3], cabinet3DRenderer.texCoord, geometry.texCoords, 2);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(cabinet3DRenderer.texture, 0);
+  const activeMaterialIds = new Set(geometry.ranges.map(range => range.materialId).filter(Boolean));
+  for (const [id, cached] of cabinet3DRenderer.textures) {
+    if (!activeMaterialIds.has(id)) {
+      gl.deleteTexture(cached.texture);
+      cabinet3DRenderer.textures.delete(id);
+    }
+  }
+  const missingTextures = new Set();
+  try {
+    for (const range of geometry.ranges) {
+      const texture = cabinet3DTexture(cabinet3DRenderer, range.materialId);
+      const mat = material(range.materialId);
+      if (!texture && (mat?.hasTexture || mat?.textureDataUrl)) missingTextures.add(mat.name || 'materijal');
+      gl.uniform1i(cabinet3DRenderer.useTexture, texture ? 1 : 0);
+      if (texture) gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.drawArrays(gl.TRIANGLES, range.start, range.count);
+    }
+  } catch (error) {
+    console.error('3D tekstura nije prikazana.', error);
+    cabinet3DStatus(`Greška pri prikazu 3D teksture: ${error.message}`);
+    return;
+  }
+  const warning = document.getElementById('model3dTextureWarning');
+  if (warning) warning.textContent = missingTextures.size
+    ? `Tekstura nije učitana za: ${[...missingTextures].join(', ')}. Prikazana je osnovna boja.`
+    : '';
   cabinet3DStatus('');
 }
 
