@@ -217,6 +217,7 @@ function cuttingGroupsFor(elements) {
   const unassigned = [];
   for (const elementData of elements) {
     for (const part of elementPartsWithContext(elementData)) {
+      if (part.linear) continue;
       const materialId = cuttingMaterialId(elementData, part);
       const partMaterial = material(materialId);
       if (!partMaterial) {

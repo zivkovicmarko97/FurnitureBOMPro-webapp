@@ -102,7 +102,24 @@ function quoteHardwareLine(map,hardwareId,qty,fallbackName,fallbackUnit='kom',ma
 }
 function quoteHardwareLinesForElement(element,settings={}){
  const lines=new Map();
- if(element.type==='Radni sto'){
+ if(element.type==='Krevet'){
+  const bed=element.bed||bedSettingsFromValues({},element);
+  if(bed.support==='feet')quoteHardwareLine(lines,bed.frameFootHardwareId,bed.frameFeet.length,'Nogica rama kreveta');
+  quoteHardwareLine(lines,bed.centerFootHardwareId,bed.centerFeet.length,'Nogica središnjeg nosača');
+  if(bed.baseType==='purchased')quoteHardwareLine(lines,bed.baseHardwareId,1,'Gotova podnica');
+  bed.drawers.forEach(drawer=>{
+   quoteHardwareLine(lines,drawer.guide==='casters'?drawer.casterHardwareId:drawer.sliderHardwareId,drawer.guide==='casters'?drawer.casterCount:1,
+    drawer.guide==='casters'?'Točkić fioke kreveta':'Par klizača fioke',drawer.guide==='casters'?'kom':'par');
+   if(drawer.handleHardwareId)quoteHardwareLine(lines,drawer.handleHardwareId,1,'Ručka fioke');
+  });
+ }else if(element.type==='Trpezarijski sto'){
+  const table=element.diningTable||diningTableSettings({},element);
+  if(table.legs==='purchased')quoteHardwareLine(lines,table.legHardwareId,4,'Gotova noga stola');
+  if(table.extension==='extendable'){
+   quoteHardwareLine(lines,table.extensionHardwareId,1,'Mehanizam za razvlačenje');
+   if(table.support==='hardware')quoteHardwareLine(lines,table.supportHardwareId,1,'Nosač umetka');
+  }
+ }else if(element.type==='Radni sto'){
   const desk=element.desk||deskSettingsFromValues({},element),counts=deskCounts(desk);
   quoteHardwareLine(lines,desk.sliderHardwareId,counts.drawers,'Par bočnih klizača','par');
   quoteHardwareLine(lines,desk.handleHardwareId,counts.drawers,'Ručka za fioku');
@@ -174,8 +191,19 @@ function quoteElementCosts(element,settings={},cuttingAllocations=null){
  if(element.type==='TV komoda')missing.push(...tvValidation(element).map(error=>`TV komoda „${element.name||''}“: ${error.message}`));
  if(element.type==='Cipelarnik')missing.push(...shoeValidation(element).map(error=>`Cipelarnik „${element.name||''}“: ${error.message}`));
  if(element.type==='Biblioteka / poličar')missing.push(...bookcaseValidation(element).map(error=>`Biblioteka „${element.name||''}“: ${error.message}`));
+ if(element.type==='Trpezarijski sto')missing.push(...diningTableValidation(element).map(error=>`Trpezarijski sto „${element.name||''}“: ${error.message}`));
+ if(element.type==='Krevet')missing.push(...bedValidation(element).map(error=>`Krevet „${element.name||''}“: ${error.message}`));
  missing.push(...totalDepthValidation(element).map(error=>`${element.name||element.type}: ${error.message}`));
  for(const part of partsFor(element)){
+  if(part.linear){
+   const record=material(part.materialId),name=record?.name||'Letvica nije izabrana',key=`linear:${part.materialId}`;
+   const price=quoteOptionalNumber(record?.linearPrice);
+   const row=materialLines.get(key)||{id:key,name:`${name} — drvene letvice`,unit:'m',area:0,wasteArea:0,chargeableArea:0,unitPrice:price,amount:0,known:price!==null};
+   row.area+=part.width*part.qty/1000;
+   if(!row.known)missing.push(`Materijal „${name}“ nema cenu letvice po dužnom metru.`);
+   materialLines.set(key,row);
+   continue;
+  }
   const area=quotePartArea(part);
   if(!area)continue;
   const record=quoteMaterialForPart(element,part),name=record?.name||part.material||'Materijal nije izabran',key=record?.id||name;
@@ -185,7 +213,7 @@ function quoteElementCosts(element,settings={},cuttingAllocations=null){
   materialLines.set(key,row);
  }
  for(const [key,row] of materialLines){
-  row.wasteArea=cuttingAllocations?.get(element.id)?.get(key)?.wasteArea||0;
+  row.wasteArea=row.unit==='m'?0:cuttingAllocations?.get(element.id)?.get(key)?.wasteArea||0;
   row.chargeableArea=row.area+row.wasteArea;
   if(row.known)row.amount=row.chargeableArea*Number(row.unitPrice);
  }
@@ -382,7 +410,7 @@ function quoteCostingMarkup(model){
   const warnings=row.missing.length?`<ul class="quote-warnings">${row.missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'';
   return `<tr><td><strong>${esc(row.element.name||row.element.type)}</strong><small>${row.element.width} × ${row.element.height} × ${row.element.depth} mm</small></td><td>${quoteFormatMoney(row.materialTotal)}</td><td>${quoteFormatMoney(row.hardwareTotal)}</td><td>${quoteFormatMoney(row.edgeTotal)}</td><td>${quoteFormatMoney(row.materialTotal+row.hardwareTotal+row.edgeTotal)}</td></tr>${warnings?`<tr><td colspan="5">${warnings}</td></tr>`:''}`;
  }).join('');
- const materialDetails=model.elements.flatMap(row=>row.materials.map(item=>`<tr><td>${esc(row.element.name||row.element.type)}</td><td>${esc(item.name)}</td><td>${item.area.toFixed(3)} m²</td><td>${item.wasteArea.toFixed(3)} m²</td><td>${item.chargeableArea.toFixed(3)} m²</td><td>${item.known?`${quoteFormatMoney(item.unitPrice)} / m²`:'Nije uneta'}</td><td>${item.known?quoteFormatMoney(item.amount):'—'}</td></tr>`)).join('');
+ const materialDetails=model.elements.flatMap(row=>row.materials.map(item=>{const unit=item.unit==='m'?'m':'m²';return `<tr><td>${esc(row.element.name||row.element.type)}</td><td>${esc(item.name)}</td><td>${item.area.toFixed(3)} ${unit}</td><td>${item.unit==='m'?'—':`${item.wasteArea.toFixed(3)} m²`}</td><td>${item.chargeableArea.toFixed(3)} ${unit}</td><td>${item.known?`${quoteFormatMoney(item.unitPrice)} / ${unit}`:'Nije uneta'}</td><td>${item.known?quoteFormatMoney(item.amount):'—'}</td></tr>`})).join('');
  const wasteDetails=model.materialWaste.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.sheetCount}</td><td>${item.trimMm} mm</td><td>${item.partArea.toFixed(3)} m²</td><td>${item.complete?`${item.purchasedArea.toFixed(3)} m²`:'Nepotpun plan'}</td><td>${item.complete?`${item.trimArea.toFixed(3)} m²`:'—'}</td><td>${item.complete?`${item.wasteArea.toFixed(3)} m²`:'—'}</td><td>${item.known?`${quoteFormatMoney(item.unitPrice)} / m²`:'Nije uneta'}</td><td>${item.wasteAmount===null?'—':quoteFormatMoney(item.wasteAmount)}</td></tr>`).join('');
  const wasteSummary=model.materialWaste.length
   ?`<details class="quote-details"><summary>Otpad krojenja po materijalu (uključen u cenu celih ploča)</summary><div class="quote-table-wrap"><table class="table"><thead><tr><th>Materijal</th><th>Ploče</th><th>Obrezivanje po ivici</th><th>Površina delova</th><th>Kupljeno</th><th>Obrezano</th><th>Otpad ukupno</th><th>Cena</th><th>Trošak otpada</th></tr></thead><tbody>${wasteDetails}</tbody></table></div><p class="quote-hint">Otpad obuhvata obrezane ivice, širinu reza i preostale komade. Cena otpada je uključena u obračun kupljenih celih ploča.</p></details>`
@@ -392,7 +420,8 @@ function quoteCostingMarkup(model){
  const consumableDetails=model.consumables.rows.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.qty===null?'—':item.qty} ${esc(item.unit)}</td><td>${item.known?quoteFormatMoney(item.price):'—'}</td><td>${item.known?quoteFormatMoney(item.amount):'—'}</td></tr>`).join('');
  return `<section class="quote-section"><h3>Poznati direktni troškovi po elementu</h3><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Poznati materijali</th><th>Poznati okovi</th><th>Poznate kant trake</th><th>Poznat trošak</th></tr></thead><tbody>${rows||'<tr><td colspan="5">Projekat nema elemenata.</td></tr>'}</tbody><tfoot><tr><th>Elementi ukupno</th><th>${quoteFormatMoney(model.materialTotal)}</th><th>${quoteFormatMoney(model.hardwareTotal)}</th><th>${quoteFormatMoney(model.edgeTotal)}</th><th>${quoteFormatMoney(model.directTotal-model.consumableTotal)}</th></tr><tr><th colspan="4">Potrošni materijal projekta</th><th>${quoteFormatMoney(model.consumableTotal)}</th></tr><tr><th colspan="4">Poznato ukupno</th><th>${quoteFormatMoney(model.directTotal)}</th></tr></tfoot></table></div>
  <details class="quote-details"><summary>Detaljan obračun materijala i okova</summary>
- <h4>Materijali po površini delova i dodeljenom otpadu</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Materijal</th><th>Površina delova</th><th>Dodeljen otpad</th><th>Obračunska površina</th><th>Jedinična cena</th><th>Trošak</th></tr></thead><tbody>${materialDetails||'<tr><td colspan="7">Nema obračunatih delova.</td></tr>'}</tbody></table></div>
+ <h4>Materijali i dodeljeni otpad</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Materijal</th><th>Količina delova</th><th>Dodeljen otpad</th><th>Obračunska količina</th><th>Jedinična cena</th><th>Trošak</th></tr></thead><tbody>${materialDetails||'<tr><td colspan="7">Nema obračunatih delova.</td></tr>'}</tbody></table></div>
+ ${model.elements.some(row=>row.materials.some(item=>item.unit==='m'))?'<p class="quote-hint">Drvene letvice se obračunavaju po zbiru krojnih dužina, bez dodatka za rez i otpad. Po potrebi ih unesite u potrošni materijal.</p>':''}
  <h4>Odabrani okovi</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Artikal</th><th>Količina</th><th>Jedinična cena</th><th>Trošak</th></tr></thead><tbody>${hardwareDetails||'<tr><td colspan="5">Nema okova.</td></tr>'}</tbody></table></div>
  <h4>Kant trake po delu</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Element</th><th>Deo</th><th>Dužina</th><th>Traka</th><th>Trošak</th></tr></thead><tbody>${edgeDetails||'<tr><td colspan="5">Nema kantovanja.</td></tr>'}</tbody></table></div>
  <h4>Potrošni materijal</h4><div class="quote-table-wrap"><table class="table"><thead><tr><th>Naziv</th><th>Količina</th><th>Cena po jedinici</th><th>Trošak</th></tr></thead><tbody>${consumableDetails||'<tr><td colspan="4">Nema unetih stavki.</td></tr>'}</tbody></table></div></details>

@@ -28,6 +28,148 @@
     results.push({ name, assertions });
   }
 
+  function runDiningTableGeometryFixtures() {
+    const fixed = diningTableTopPlan(1200, 800, 0, 'band', 0);
+    const extendable = diningTableTopPlan(1200, 800, 400, 'wood', 20);
+    const storage = {
+      insertLength: 400, insertDepth: 800, insertThickness: 18,
+      spaceLength: 900, spaceDepth: 500, spaceHeight: 100,
+      clearanceLength: 10, clearanceDepth: 10, clearanceHeight: 10,
+      supportHeight: 18, railWidth: 80, railBearing: 10
+    };
+    const rotated = diningTableStorageFit(storage);
+    let rejectsInvalid = false;
+    try { diningTableTopPlan(1200, 800, 40, 'wood', 20); } catch (error) {
+      rejectsInvalid = error instanceof RangeError;
+    }
+    results.push({ name: 'Trpezarijski sto — geometrija', assertions: [
+      { label: 'Fiksna ploča sa kant trakom ostaje puna i nema drvene letvice',
+        passed: fixed.length === 1 && fixed[0].coreLength === 1200 && fixed[0].coreDepth === 800 && fixed[0].strips.length === 0 },
+      { label: 'Razvlačiva ploča i umetak imaju jezgro i čeono spojene letvice na sve četiri ivice',
+        passed: extendable.length === 3 && extendable[0].coreLength === 560 &&
+          extendable[0].coreDepth === 760 && extendable[0].strips[0].length === 800 &&
+          extendable[0].strips[1].length === 560 && extendable[2].coreLength === 360 &&
+          extendable[2].strips[0].length === 800 && extendable[2].strips[1].length === 360 &&
+          extendable.every(section => section.strips.every(strip => strip.qty === 2)) },
+      { label: 'Letvice koje ne ostavljaju jezgro nisu dozvoljene', passed: rejectsInvalid },
+      { label: 'Umetak može stati rotiran, ali mora ležati na oba nosača',
+        passed: rotated.fits && rotated.orientations.length === 1 && rotated.orientations[0].rotated &&
+          !diningTableStorageFit({ ...storage, railWidth: 20 }).fits },
+      { label: 'Nedovoljna visina i nepoklapanje sa površinama nosača blokiraju odlaganje',
+        passed: !diningTableStorageFit({ ...storage, spaceHeight: 40 }).fits &&
+          !diningTableStorageFit({ ...storage, railWidth: 50 }).fits }
+    ] });
+  }
+
+  function runBedGeometryFixtures() {
+    const dimensions = { mode: 'mattress', width: 1600, length: 2000, thickness: 18,
+      sideGap: 5, endGap: 10, headboardThickness: 18 };
+    const measured = bedDimensions(dimensions);
+    const reversed = bedDimensions({ ...dimensions, mode: 'frame',
+      width: measured.frameWidth, length: measured.frameLength });
+    const input = {
+      width: measured.frameWidth, length: measured.frameLength, height: 500, thickness: 18,
+      join: 'sides', supportHeight: 0, footOpeningHeight: 180,
+      headboardHeight: 900, headboardThickness: 18, baseType: 'slats',
+      baseInset: 50, baseThickness: 18, railWidth: 40, beamHeight: 150,
+      slatEndGap: 20, slatWidth: 80, slatCount: 20
+    };
+    const sides = bedFramePlan(input);
+    const ends = bedFramePlan({ ...input, join: 'ends', baseType: 'panels', panelCount: 2 });
+    const slats = sides.parts.filter(part => part.role === 'base');
+    const panel = (model, name) => model.parts.find(part => part.name === name);
+    const rejects = callback => {
+      try { callback(); return false; }
+      catch (error) { if (!(error instanceof RangeError)) throw error; return true; }
+    };
+    const drawer = { direction: 'foot', travel: 500, parts: [
+      { x: 100, y: 0, z: 300, width: 400, height: 120, depth: 500 },
+      { x: 80, y: 0, z: 800, width: 440, height: 140, depth: 18 }
+    ] };
+    const collision = { name: 'Nogica', x: 200, y: 0, z: 1100, width: 50, height: 100, depth: 50 };
+    const clear = { ...collision, x: 600 };
+    const footDrawer = { direction: 'foot', fit: 'overlay', guide: 'slides', offset: 100,
+      width: 400, length: 800, y: 0, height: 140, frontWidth: 480, frontHeight: 180,
+      frontBottom: 0, clearance: 12, travel: 800 };
+    const construction = { ...input, frameFeet: [], centerFeet: [{ z: 1500 }],
+      frameFootWidth: 50, frameFootDepth: 50, centerFootWidth: 50, centerFootDepth: 50,
+      drawerThicknesses: { frame: 18, front: 18, bottom: 8 }, drawers: [footDrawer] };
+    const completed = bedConstructionPlan(construction);
+    const sideDrawer = { ...footDrawer, direction: 'left', offset: 300, width: 450, length: 400,
+      height: 180, frontWidth: 530, frontHeight: 240, travel: 400 };
+    const onFeet = { ...construction, supportHeight: 240,
+      frameFeet: [{ x: 0, z: 0 }, { x: 0, z: 1996 }, { x: 1596, z: 0 }, { x: 1596, z: 1996 }],
+      frameFootWidth: 50, frameFootDepth: 60, centerFeet: [{ z: 500 }], drawers: [sideDrawer] };
+    const threeDirections = { ...onFeet, drawers: [
+      { ...sideDrawer, offset: 250 },
+      { ...sideDrawer, direction: 'right', offset: 900 },
+      { ...footDrawer, frontHeight: 240 }
+    ] };
+    results.push({ name: 'Krevet — osnovna geometrija', assertions: [
+      { label: 'Dimenzije dušeka i rama se preračunavaju u oba smera, uz zaseban gabarit uzglavlja',
+        passed: measured.frameWidth === 1646 && measured.frameLength === 2056 &&
+          measured.headboardEnvelopeLength === 2074 && reversed.mattressWidth === 1600 && reversed.mattressLength === 2000 },
+      { label: 'Spojevi daju pune bočne ili pune čeone stranice, bez preklapanja',
+        passed: panel(sides, 'Leva stranica rama').cutWidth === 2056 &&
+          panel(sides, 'Čeona stranica kod nogu').cutWidth === 1610 &&
+          panel(ends, 'Leva stranica rama').cutWidth === 2020 &&
+          panel(ends, 'Čeona stranica kod nogu').cutWidth === 1646 &&
+          !bedBoxesOverlap(panel(sides, 'Leva stranica rama'), panel(sides, 'Čeona stranica kod nogu')) &&
+          !bedBoxesOverlap(panel(ends, 'Leva stranica rama'), panel(ends, 'Čeona stranica kod nogu')) },
+      { label: 'Podignuta čeona stranica i uzglavlje su na zadatim visinama',
+        passed: panel(sides, 'Čeona stranica kod nogu').y === 180 &&
+          panel(sides, 'Uzglavlje').height === 900 && panel(sides, 'Uzglavlje').z === -18 },
+      { label: 'Letvice prelaze unutrašnju širinu i imaju ravnomerne razmake',
+        passed: slats.length === 20 && slats.every(part => part.width === 1610) &&
+          Math.abs(slats[0].z - 38) < 1e-7 &&
+          Math.abs(slats[19].z + slats[19].depth - (2056 - 18 - 20)) < 1e-7 &&
+          Math.abs((slats[2].z - slats[1].z) - (slats[1].z - slats[0].z)) < 1e-7 },
+      { label: 'Pločasta podnica je podeljena bez gubitka dužine',
+        passed: ends.parts.filter(part => part.role === 'base').length === 2 &&
+          ends.parts.filter(part => part.role === 'base').reduce((sum, part) => sum + part.depth, 0) === 2020 },
+      { label: 'Ploče se dele u desetinama milimetra bez zbira većeg od raspoložive dužine',
+        passed: (() => { const model = bedFramePlan({ ...input, length: 2057, baseType: 'panels', panelCount: 3 });
+          const lengths = model.parts.filter(part => part.role === 'base').map(part => part.cutHeight);
+          return lengths.length === 3 && Math.abs(lengths.reduce((sum, value) => sum + value, 0) - 2021) < 1e-8 &&
+            lengths.every(value => Math.abs(value * 10 - Math.round(value * 10)) < 1e-8); })() },
+      { label: 'Konstrukcioni delovi dodiruju se bez međusobnog prodora',
+        passed: [sides, ends].every(model => model.parts.every((part, index) =>
+          model.parts.slice(index + 1).every(other => !bedBoxesOverlap(part, other)))) },
+      { label: 'Gotova podnica oslonjena je na oba nosača, a jedna letvica je centrirana',
+        passed: bedFramePlan({ ...input, baseType: 'purchased', baseWidth: 1600, baseLength: 1900 })
+          .parts.some(part => part.role === 'purchased-base') &&
+          bedSlatPositions(1000, 20, 100, 1)[0] === 450 },
+      { label: 'Neispravne dimenzije, raspored letvica i nepoduprta gotova podnica se odbijaju',
+        passed: rejects(() => bedDimensions({ ...dimensions, mode: 'frame', width: 40 })) &&
+          rejects(() => bedFramePlan({ ...input, slatCount: 100 })) &&
+          rejects(() => bedFramePlan({ ...input, baseType: 'purchased', baseWidth: 1400, baseLength: 1900 })) },
+      { label: 'Putanja jedne fioke obuhvata i front i proverava statične prepreke i zatvorene fioke',
+        passed: bedDrawerObstacles(drawer, [collision, clear], [{ parts: [clear] }]).length === 1 &&
+          bedDrawerObstacles(drawer, [], [{ parts: [collision] }]).length === 1 &&
+          bedDrawerObstacles(drawer, [clear], []).length === 0 },
+      { label: 'Fioka na klizačima ima četiri stranice, dno između njih, front i dva fiksna nosača',
+        passed: completed.parts.filter(part => part.role === 'drawer').length === 4 &&
+          completed.parts.filter(part => part.role === 'drawer-bottom').length === 1 &&
+          completed.parts.filter(part => part.role === 'drawer-front').length === 1 &&
+          completed.parts.filter(part => part.role === 'drawer-support').length === 2 &&
+          completed.overallLength === measured.frameLength + 36 },
+      { label: 'Bočna fioka je moguća uz nogice; stranice do poda dozvoljavaju samo odnožje',
+        passed: bedConstructionPlan(onFeet).parts.filter(part => part.role === 'frame-foot').length === 4 &&
+          rejects(() => bedConstructionPlan({ ...construction, drawers: [sideDrawer] })) },
+      { label: 'Leva, desna i fioka iz odnožja mogu zajedno kada su putanje slobodne',
+        passed: bedConstructionPlan(threeDirections).drawers.length === 3 },
+      { label: 'Nosači, front i nogice ne smeju da blokiraju sklop i putanju fioke',
+        passed: rejects(() => bedConstructionPlan({ ...construction, centerFootWidth: 1000 })) &&
+          rejects(() => bedConstructionPlan({ ...construction, drawers: [{ ...footDrawer, frontWidth: 420 }] })) &&
+          rejects(() => bedConstructionPlan({ ...construction, drawers: [{ ...footDrawer, height: 8 }] })) &&
+          rejects(() => bedConstructionPlan({ ...construction, drawers: [footDrawer, { ...footDrawer, offset: 300 }] })) },
+      { label: 'Fioka na točkićima ostavlja prostor za točkiće i nema pločaste nosače klizača',
+        passed: bedConstructionPlan({ ...construction, drawers: [{ ...footDrawer, guide: 'casters',
+          y: 30, height: 120, frontHeight: 150, frontBottom: 30 }] })
+          .parts.every(part => part.role !== 'drawer-support') }
+    ] });
+  }
+
   function runCuttingOptimizationFixtures() {
     const assertions = [];
     const check = (label, passed) => assertions.push({ label, passed: !!passed });
@@ -598,6 +740,135 @@
       return a[axis] < b[axis] + b[size] - 0.0001 && b[axis] < a[axis] + a[size] - 0.0001;
     });
     const noOverlap = model.parts.every((a, i) => model.parts.slice(i + 1).every(b => !overlap(a, b)));
+    db.materials.push({ id: 'dining-strip', name: 'Hrastova letvica', thickness: 18, linearPrice: 5 });
+    db.hardware.push(
+      { id: 'dining-leg', category: 'dining_leg', name: 'Noga', unit: 'kom', price: 3, priceSet: true },
+      { id: 'dining-extension', category: 'dining_extension', name: 'Mehanizam', unit: 'kom', price: 20, priceSet: true },
+      { id: 'dining-support', category: 'dining_insert_support', name: 'Nosač', unit: 'kom', price: 10, priceSet: true }
+    );
+    const diningBase = { ...base, id: 'dining-regression', name: 'Trpezarijski', type: 'Trpezarijski sto',
+      width: 1600, height: 760, depth: 800, diningTable: diningTableSettings({}) };
+    const diningExtended = { ...diningBase, diningTable: { ...diningBase.diningTable,
+      extension: 'extendable', insertLength: 600, edge: 'wood', stripWidth: 20,
+      stripMaterialId: 'dining-strip', extensionHardwareId: 'dining-extension',
+      clearanceX: 10, clearanceZ: 10, clearanceHeight: 10, mechanismHeight: 20, railWidth: 80 } };
+    const diningVariants = [
+      diningBase,
+      { ...diningBase, diningTable: { ...diningBase.diningTable, legs: 'layered', legLayers: 3 } },
+      { ...diningBase, diningTable: { ...diningBase.diningTable, legs: 'lshape', legWidth: 100, legDepth: 90 } },
+      { ...diningBase, diningTable: { ...diningBase.diningTable, legs: 'purchased', legHardwareId: 'dining-leg' } },
+      diningExtended
+    ];
+    const diningNoOverlap = table => {
+      const parts = diningTableModel(table).parts;
+      return parts.every((a, i) => parts.slice(i + 1).every(b => !overlap(a, b)));
+    };
+    const diningParts = partsFor(diningExtended), diningCost = quoteElementCosts(diningExtended);
+    const diningPurchased = { ...diningExtended, diningTable: { ...diningExtended.diningTable,
+      legs: 'purchased', legHardwareId: 'dining-leg', support: 'hardware',
+      supportHardwareId: 'dining-support', supportHeight: 20 } };
+    const diningBackup = normalizeBackupPayload({ projects: [], elements: [diningExtended], materials: db.materials, hardware: db.hardware });
+    results.push({ name: 'Trpezarijski sto — editor i obračun', assertions: [
+      { label: 'Sve vrste nogu i veznici su bez preklapanja', passed: diningVariants.every(table =>
+        diningTableValidation(table).length === 0 && diningNoOverlap(table)) },
+      { label: 'Višeslojna i L noga daju potrebne delove bez dvostruke debljine',
+        passed: partsFor(diningVariants[1]).filter(p => p.name.includes('Noga')).length === 12 &&
+          partsFor(diningVariants[2]).filter(p => p.name.includes('drugi krak')).every(p => p.width === 72) },
+      { label: 'Vidljive ivice nogu, veznika i nosača ulaze u kantovanje',
+        passed: quoteEdgeLength(diningParts.find(p => p.name === 'Noga leva prednja — sloj 1')) === 1.584 &&
+          quoteEdgeLength(diningParts.find(p => p.name === 'Prednji veznik')) === 1.464 &&
+          quoteEdgeLength(diningParts.find(p => p.name === 'Prednji nosač umetka')) === 1.464 },
+      { label: 'Odloženi umetak, nosači i mehanizam su uključeni u konstrukciju',
+        passed: diningParts.filter(p => p.name.includes('nosač umetka')).length === 2 &&
+          diningParts.filter(p => p.linear).length === 12 &&
+          quoteHardwareLinesForElement(diningExtended)[0].qty === 1 },
+      { label: 'Letvice se obračunavaju po metru i izuzete su iz krojenja ploča',
+        passed: Math.abs(diningCost.materials.find(row => row.unit === 'm')?.area - 8.96) < 1e-8 &&
+          diningCost.materials.find(row => row.unit === 'm')?.amount === 44.8 &&
+          cuttingGroupsFor([diningExtended]).groups.every(group => group.id !== 'dining-strip') },
+      { label: 'Gotove noge, mehanizam i nosač ulaze u troškovnik',
+        passed: diningTableValidation(diningPurchased).length === 0 && quoteElementCosts(diningPurchased).hardwareTotal === 42 },
+      { label: 'Nedostajuća cena letvice blokira ponudu',
+        passed: (() => { const mat = db.materials.find(m => m.id === 'dining-strip'); mat.linearPrice = null;
+          const missing = quoteElementCosts(diningExtended).missing.some(text => text.includes('dužnom metru'));
+          mat.linearPrice = 5; return missing; })() },
+      { label: 'Nepoznata cena mehanizma blokira konačnu ponudu',
+        passed: (() => { const item = db.hardware.find(h => h.id === 'dining-extension'); item.priceSet = false;
+          const cost = quoteElementCosts(diningExtended);
+          const blocked = cost.missing.some(text => text.includes('Mehanizam')) &&
+            !quoteSalePrices([cost], { includeLabor: false, markupPercent: 0, vatPercent: 0 }).ready;
+          item.priceSet = true; return blocked; })() },
+      { label: 'Kratka letvica zadržava stvarnu dužinu čak i kada je kraća od svoje širine',
+        passed: partsFor({ ...diningPurchased, diningTable: { ...diningPurchased.diningTable, insertLength: 50 } })
+          .filter(p => p.name.startsWith('Umetak — kratka')).every(p => p.width === 10) &&
+          partsFor({ ...diningPurchased, diningTable: { ...diningPurchased.diningTable, insertLength: 50 } })
+            .filter(p => p.name.startsWith('Umetak — kratka')).length === 2 },
+      { label: 'Izabrani materijal letvica ne može biti obrisan dok se koristi',
+        passed: (() => { db.elements.push(diningExtended); const used = materialUsage('dining-strip').includes(diningExtended);
+          db.elements.pop(); return used; })() },
+      { label: 'Nedovoljno prostora ili pogrešna jedinica okova blokira konstrukciju',
+        passed: diningTableValidation({ ...diningExtended, diningTable: { ...diningExtended.diningTable, insertLength: 100 } }).length > 0 &&
+          diningTableValidation({ ...diningPurchased, diningTable: { ...diningPurchased.diningTable, legHardwareId: 'dining-extension' } }).length > 0 },
+      { label: 'Razvučeni 3D model pomera samo ploče i čuva ukupnu dužinu',
+        passed: (() => { const extended = diningTableModel(diningExtended, true);
+          return extended.width === 2200 && extended.parts.find(p => p.name === 'Umetak').y === 742 &&
+            extended.parts.every((a, i) => extended.parts.slice(i + 1).every(b => !overlap(a, b))); })() },
+      { label: 'Backup čuva konstrukciju i cenu letvice',
+        passed: diningBackup.data.elements[0].diningTable.insertLength === 600 &&
+          diningBackup.data.materials.find(m => m.id === 'dining-strip').linearPrice === 5 }
+    ] });
+    db.hardware.push(
+      { id: 'bed-foot', category: 'bed_foot', name: 'Nogica kreveta', unit: 'kom', price: 3, priceSet: true },
+      { id: 'bed-slider', category: 'slider', name: 'Bočni klizači', unit: 'par', price: 8, priceSet: true },
+      { id: 'bed-caster', category: 'bed_caster', name: 'Točkić', unit: 'kom', price: 2, priceSet: true },
+      { id: 'bed-base', category: 'bed_base', name: 'Letvičasta podnica', unit: 'kom', price: 25, priceSet: true }
+    );
+    const bedDrawer = { direction: 'foot', fit: 'overlay', guide: 'slides', offset: 100,
+      width: 400, length: 800, y: 0, height: 140, frontWidth: 480, frontHeight: 180,
+      frontBottom: 0, clearance: 12, travel: 800, sliderHardwareId: 'bed-slider',
+      casterHardwareId: 'bed-caster', casterCount: 4, handleHardwareId: '' };
+    const bedElement = { ...base, id: 'bed-regression', name: 'Krevet test', type: 'Krevet',
+      width: 1646, height: 500, depth: 2056,
+      bed: { ...bedSettingsFromValues({}), baseType: 'slats', baseMaterialId: 'corpus', headboard: 'panel',
+        footOpeningHeight: 180, centerFootHardwareId: 'bed-foot', centerFeet: [{ z: 1500 }], drawers: [bedDrawer] } };
+    const bedParts = partsFor(bedElement);
+    const bedBackup = normalizeBackupPayload({ projects: [], elements: [bedElement], materials: db.materials, hardware: db.hardware });
+    const purchasedBed = { ...bedElement, bed: { ...bedElement.bed, baseType: 'purchased',
+      baseHardwareId: 'bed-base', baseWidth: 1600, baseLength: 1900, baseThickness: 40 } };
+    results.push({ name: 'Krevet — model, obračun i prikazi', assertions: [
+      { label: 'Ispravan krevet koristi istu konstrukciju za delove, 3D i tehničke mere',
+        passed: bedValidation(bedElement).length === 0 && bedParts.length === 36 &&
+          cabinet3DModelData(bedElement, true).parts.length === 37 &&
+          technicalDimensionData(bedElement).overall.depth === 2092 },
+      { label: 'Fioka, dno i dva fiksna nosača ulaze u kroj sa svojim materijalima',
+        passed: bedParts.filter(p => p.name.includes('fiksni nosač')).length === 2 &&
+          bedParts.find(p => p.name.endsWith('dno između stranica'))?.materialId === 'back' &&
+          bedParts.find(p => p.name.endsWith(' — front'))?.materialId === 'front' &&
+          cuttingGroupsFor([bedElement]).groups.some(group => group.id === 'back') },
+      { label: 'Nogice, klizači i gotova podnica ulaze u obračun po izabranom artiklu',
+        passed: quoteElementCosts(bedElement).hardwareTotal === 11 &&
+          bedValidation(purchasedBed).length === 0 && quoteElementCosts(purchasedBed).hardwareTotal === 36 },
+      { label: 'Nepoznata cena gotove podnice blokira ponudu',
+        passed: (() => { const item = hardwareById('bed-base'); item.priceSet = false;
+          const cost = quoteElementCosts(purchasedBed); item.priceSet = true;
+          return cost.missing.some(text => text.includes('Letvičasta podnica')) &&
+            !quoteSalePrices([cost], { includeLabor: false, markupPercent: 0, vatPercent: 0 }).ready; })() },
+      { label: 'Backup čuva smer, mere i izabrane okove fioke',
+        passed: bedBackup.data.elements[0].bed.drawers[0].direction === 'foot' &&
+          bedBackup.data.elements[0].bed.drawers[0].sliderHardwareId === 'bed-slider' &&
+          bedBackup.data.elements[0].bed.centerFeet[0].z === 1500 },
+      { label: 'Prebacivanje na točkiće obračunava njihovu količinu umesto klizača',
+        passed: (() => { const casters = { ...bedElement, bed: { ...bedElement.bed, drawers: [{ ...bedDrawer,
+          guide: 'casters', y: 30, height: 120, frontHeight: 150, frontBottom: 30 }] } };
+          return bedValidation(casters).length === 0 && quoteElementCosts(casters).hardwareTotal === 11; })() },
+      { label: 'Neaktivne nogice rama i zazor klizača ne blokiraju stranice do poda i točkiće',
+        passed: (() => { const bed = { ...bedElement, bed: { ...bedElement.bed, frameFeet: [{ x: 0, z: 0 }],
+          drawers: [{ ...bedDrawer, guide: 'casters', clearance: NaN, y: 30, height: 120,
+            frontHeight: 150, frontBottom: 30 }] } };
+          return bedValidation(bed).length === 0 && bedModel(bed).parts.every(part => part.role !== 'frame-foot'); })() },
+      { label: 'Prevelika preciznost se odbija umesto pogrešnog zaokruživanja krojnih mera',
+        passed: bedValidation({ ...bedElement, width: 1646.05 }).some(error => error.field === 'width') }
+    ] });
     const hardwareLines = quoteHardwareLinesForElement(deskComplex);
     db.hardware.push(
       { id: 'desk-slider', category: 'slider', name: 'Klizač', unit: 'par', price: 8, priceSet: true, length: 450, sideClearance: 12.7 },
@@ -1586,7 +1857,93 @@
       label: 'Nacrt se automatski čuva, vraća pri ponovnom otvaranju i briše pri odustajanju',
       passed: savedDraft.values.name === 'Sačuvani nacrt' && restoredDraftName === 'Sačuvani nacrt' && localStorage.getItem(editorTestDraftKey) === null
     });
+    addElementButton.click();
+    const diningType = editorForm.elements.namedItem('type');
+    diningType.value = 'Trpezarijski sto';
+    diningType.dispatchEvent(new Event('change', { bubbles: true }));
+    for (const [name, value] of [['name', 'Test trpezarijski'], ['width', '1600'], ['height', '760'], ['depth', '800']]) {
+      const control = editorForm.elements.namedItem(name);
+      control.value = value;
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const diningEditorVisible = !editorForm.querySelector('[data-section="dining"]').hidden &&
+      editorForm.querySelector('[data-section="layout"]').hidden &&
+      editorForm.querySelector('[data-editor-field="frontMaterialId"]').hidden;
+    editorForm.requestSubmit();
+    const savedDining = db.elements.find(item => item.name === 'Test trpezarijski');
+    document.getElementById('editElement').click();
+    const reopenedDining = editorDialog.open && editorForm.elements.namedItem('type').value === 'Trpezarijski sto' &&
+      editorForm.elements.namedItem('diningLegs').value === 'straight';
+    if (editorDialog.open) document.getElementById('cancel').click();
+    editorChecks.push({ label: 'Trpezarijski sto može da se kreira, sačuva i ponovo otvori',
+      passed: diningEditorVisible && savedDining?.diningTable.legs === 'straight' && reopenedDining });
+    db.hardware.push(
+      { id: 'bed-foot', category: 'bed_foot', name: 'Nogica kreveta', unit: 'kom', price: 3, priceSet: true },
+      { id: 'bed-slider', category: 'slider', name: 'Bočni klizači', unit: 'par', price: 8, priceSet: true }
+    );
+    addElementButton.disabled = false;
+    addElementButton.click();
+    setEditorControl('type', 'Krevet');
+    for (const [name, value] of [['name', 'Test krevet'], ['width', '1646'], ['height', '500'], ['depth', '2056'],
+      ['corpusMaterialId', 'corpus'], ['frontMaterialId', 'front'], ['backMaterialId', 'back'],
+      ['bedBaseMaterialId', 'corpus'], ['bedCenterFootHardwareId', 'bed-foot'],
+      ['bedCenterFoot_0_z', '1500'], ['bedFootOpeningHeight', '180'], ['bedHeadboard', 'panel']]) {
+      setEditorControl(name, value);
+    }
+    setEditorControl('bedDimensionMode', 'mattress');
+    const mattressModeWorks = editorForm.elements.width.readOnly &&
+      editorForm.elements.namedItem('bedMattressWidth').value === '1600' &&
+      editorForm.elements.namedItem('bedMattressLength').value === '2000';
+    editorForm.querySelector('[data-bed-add="Drawer"]').click();
+    setEditorControl('bedDrawer_0_sliderHardwareId', 'bed-slider');
+    const drawerLabelWorks = editorForm.querySelector('label[for="element-editor-bedDrawer_0_width"]')?.control ===
+      editorForm.elements.namedItem('bedDrawer_0_width');
+    setEditorControl('bedDrawer_0_guide', 'casters');
+    setEditorControl('bedDrawer_0_guide', 'slides');
+    const bedHiddenValuesKept = editorForm.elements.namedItem('bedDrawer_0_sliderHardwareId').value === 'bed-slider';
+    const bedEditorVisible = !editorForm.querySelector('[data-section="bed"]').hidden &&
+      editorForm.querySelector('[data-section="layout"]').hidden &&
+      !editorForm.querySelector('[data-editor-field="frontMaterialId"]').hidden;
+    editorDialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    editorDialog.close();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    try {
+      window.confirm = () => true;
+      addElementButton.disabled = false;
+      addElementButton.click();
+    } finally {
+      window.confirm = originalConfirm;
+    }
+    const bedDraftRestored = editorForm.elements.namedItem('bedDrawerCount').value === '1' &&
+      editorForm.elements.namedItem('bedDrawer_0_sliderHardwareId').value === 'bed-slider' &&
+      editorForm.elements.namedItem('bedDimensionMode').value === 'mattress';
+    editorForm.requestSubmit();
+    const bedSaveErrors = document.getElementById('elementEditorErrors').textContent;
+    const savedBed = db.elements.find(item => item.name === 'Test krevet');
+    if (!editorDialog.open) document.getElementById('editElement').click();
+    const reopenedBed = !!savedBed && editorDialog.open &&
+      editorForm.elements.namedItem('type').value === 'Krevet' &&
+      editorForm.elements.namedItem('bedDrawer_0_sliderHardwareId').value === 'bed-slider' &&
+      editorForm.elements.namedItem('bedCenterFoot_0_z').value === '1500';
+    if (editorDialog.open) document.getElementById('cancel').click();
+    editorChecks.push(
+      { label: 'Krevet: dimenzije dušeka preračunavaju ram', passed: mattressModeWorks },
+      { label: 'Krevet: editor prikazuje konstrukciju i materijale fioke', passed: bedEditorVisible },
+      { label: 'Krevet: promene vođenja čuvaju klizač i novi red ima pristupačne oznake',
+        passed: bedHiddenValuesKept && drawerLabelWorks },
+      { label: 'Kontrola razvlačenja stola nije vidljiva kada je skrivena',
+        passed: (() => { const label = document.getElementById('diningExpandedLabel'), old = label.hidden;
+          label.hidden = true; const hidden = getComputedStyle(label).display === 'none';
+          label.hidden = false; const visible = getComputedStyle(label).display !== 'none';
+          label.hidden = old; return hidden && visible; })() },
+      { label: 'Krevet: nacrt vraća fioku i izabrani klizač', passed: bedDraftRestored },
+      { label: 'Krevet: čuvanje i ponovno otvaranje čuvaju mere i fioku',
+        passed: reopenedBed && savedBed?.width === 1646 && savedBed?.depth === 2056 && savedBed.bed.drawers.length === 1,
+        error: savedBed ? undefined : bedSaveErrors }
+    );
     results.push({ name: 'Editor elemenata', assertions: editorChecks });
+    runDiningTableGeometryFixtures();
+    runBedGeometryFixtures();
     runCuttingOptimizationFixtures();
     await runCloudUiFixtures();
   } catch (error) {

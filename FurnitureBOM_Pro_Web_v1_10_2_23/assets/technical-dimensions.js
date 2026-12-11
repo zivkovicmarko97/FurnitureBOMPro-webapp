@@ -336,7 +336,20 @@ function technicalDimensionScheduleHtml(element) {
   const data = technicalDimensionData(element);
   const details = [];
   details.push(`Spoljne mere: ${data.overall.width} × ${data.overall.height} × ${data.overall.depth} mm.`);
-  details.push(`Korpus: ${data.construction.innerWidth} mm unutrašnje širine; visina ${data.construction.carcassHeight} mm; korisna visina ${data.construction.usableHeight} mm; debljina materijala ${data.construction.carcassThickness} mm.`);
+  if (element.type === 'Krevet' && !bedValidation(element).length) {
+    const bed = element.bed;
+    const d = bedDimensions({ mode: 'frame', width: element.width, length: element.depth,
+      thickness: Number(material(element.corpusMaterialId).thickness), sideGap: bed.sideGap,
+      endGap: bed.endGap, headboardThickness: bed.headboard === 'panel' ? Number(material(element.corpusMaterialId).thickness) : 0 });
+    details.push(`Ram: ${bedDisplay(element.width)} × ${bedDisplay(element.depth)} mm, visina od poda ${bedDisplay(element.height)} mm. Dušek: ${bedDisplay(d.mattressWidth)} × ${bedDisplay(d.mattressLength)} mm.`);
+    details.push('Ukupne mere uključuju uzglavlje i zatvorene preklopne frontove. Putanja se proverava za jednu fioku dok su ostale zatvorene; okov, spojeve i nosivost proverava proizvođač.');
+  } else if (element.type === 'Trpezarijski sto') {
+    const table = element.diningTable || diningTableSettings({}, element);
+    details.push(`Visina nogu: ${data.construction.carcassHeight} mm; razmak između nogu: ${data.construction.innerWidth} mm; debljina ploče: ${data.construction.carcassThickness} mm.`);
+    if (table.extension === 'extendable') details.push(`Dužina razvučenog stola: ${Number(element.width) + table.insertLength} mm; umetak: ${table.insertLength} mm. Pristup, spojeve i kompatibilnost mehanizma proverava proizvođač.`);
+  } else {
+    details.push(`Korpus: ${data.construction.innerWidth} mm unutrašnje širine; visina ${data.construction.carcassHeight} mm; korisna visina ${data.construction.usableHeight} mm; debljina materijala ${data.construction.carcassThickness} mm.`);
+  }
   if (data.construction.plinthHeight) details.push(`Sokla garderobera: ${data.construction.plinthHeight} mm.`);
   if (data.construction.feetHeight) {
     details.push(`Stopice: ${data.construction.feetHeight} mm, ${data.construction.feetCount} kom. Radna ploča: ${data.construction.worktopThickness} mm debljine × ${data.construction.worktopDepth} mm dubine.`);
@@ -392,6 +405,18 @@ drawTechnicalSheet = function (ctx, element) {
       width: element.width, height: element.depth
     }
   };
+  if (element.type === 'Krevet' && !bedValidation(element).length) {
+    const model = bedModel(element);
+    views.front = { x: 90, y: 105,
+      scale: Math.min(element.width * scale / model.overallWidth, element.height * scale / model.overallHeight),
+      width: model.overallWidth, height: model.overallHeight };
+    views.side = { x: 690, y: 110,
+      scale: Math.min(260 / model.overallLength, 270 / model.overallHeight),
+      width: model.overallLength, height: model.overallHeight };
+    views.top = { x: 650, y: 445,
+      scale: Math.min(390 / model.overallWidth, 120 / model.overallLength),
+      width: model.overallWidth, height: model.overallLength };
+  }
   (Array.isArray(element.mountingPoints) ? element.mountingPoints : []).forEach((point, index) => {
     const view = views[point.view];
     if (!view || point.x === null || point.y === null) return;
